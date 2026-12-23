@@ -1,19 +1,17 @@
-"""Prepares the generated iPhone project of «مسموع»: name, sound with the screen off,
-bundle identifier with the team, and the icon."""
+"""Prepares the generated iPhone project of «الشيخ فيصل الحاشدي»: name, bundle identifier
+with the team, and the icon."""
 import json, os, pathlib, plistlib, re
 from PIL import Image
 
-BID = 'com.abualathari.masmou'
+BID = 'com.abualathari.alhashidi'
 ios = pathlib.Path('ios')
 p = ios / 'Runner/Info.plist'
 d = plistlib.loads(p.read_bytes())
-d['CFBundleDisplayName'] = 'مسموع'
-d['CFBundleName'] = 'Masmou'
+d['CFBundleDisplayName'] = 'فيصل الحاشدي'
+d['CFBundleName'] = 'Alhashidi'
 d['CFBundleDevelopmentRegion'] = 'ar'
 d['CFBundleLocalizations'] = ['ar']
 d['ITSAppUsesNonExemptEncryption'] = False
-# the recordings go on with the screen off and show on the lock screen
-d['UIBackgroundModes'] = sorted(set(d.get('UIBackgroundModes', []) + ['audio']))
 d['LSApplicationQueriesSchemes'] = ['tg', 'https']
 p.write_bytes(plistlib.dumps(d))
 
