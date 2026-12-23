@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -7,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/content.dart';
 import '../services/store.dart';
 import 'book_page.dart';
+import 'book_reader.dart';
 import 'kit.dart';
 import 'posts.dart';
 import 'reader.dart';
@@ -313,6 +315,15 @@ void openBook(BuildContext c, Book b) => push(c, BookPage(b));
 void openTarjama(BuildContext c, {int? page}) =>
     Navigator.of(c).push(MaterialPageRoute(settings: const RouteSettings(name: 'reader'), builder: (_) => ReaderPage(page: page)));
 void openPost(BuildContext c, Post p) => push(c, PostPage(p));
+
+/// Opens a book to be read inside the app. (On the website the book opens from where it is published.)
+void readBook(BuildContext c, Book b, {int? page}) {
+  if (kIsWeb) {
+    openLink(c, b.url);
+    return;
+  }
+  Navigator.of(c).push(MaterialPageRoute(settings: const RouteSettings(name: 'reader'), builder: (_) => BookReaderPage(b, page: page)));
+}
 
 /// A book standing by itself on a shelf, with its name under it.
 class ShelfBook extends StatelessWidget {

@@ -13,4 +13,10 @@ m.write_text(s, encoding='utf-8')
 ic = Image.open('assets/images/icon.png').convert('RGB')
 for d, px in (('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)):
     ic.resize((px, px), Image.LANCZOS).save(f'android/app/src/main/res/mipmap-{d}/ic_launcher.png')
+# only the two kinds of processor that phones have; the one for emulators is left out, to keep the file small
+g = pathlib.Path('android/app/build.gradle.kts')
+t = g.read_text(encoding='utf-8')
+if 'abiFilters' not in t:
+    t = t.replace('versionName = flutter.versionName', 'versionName = flutter.versionName\n        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }', 1)
+    g.write_text(t, encoding='utf-8')
 print('android patched')

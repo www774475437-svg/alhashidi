@@ -32,29 +32,32 @@ class HomeTab extends StatelessWidget {
             ]);
           }
           final feed = lib.feed;
-          final at = Store.I.places['tarjama'];
+          final last = Store.I.recent.isEmpty ? null : Store.I.recent.first;
+          final lastBook = last == null ? null : lib.byId[last];
+          final at = last == null ? null : Store.I.places[last];
+          final total = lastBook?.pages ?? lib.tarjama.pages;
           final lead = <Widget>[
             const _Head(),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
               child: _SearchDoor(onTap: () => push(context, const SearchPage())),
             ),
-            if (at != null && at > 1)
+            if (last != null && at != null && at > 1 && (lastBook != null || last == 'tarjama'))
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Sheet(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  onTap: () => openTarjama(context),
+                  onTap: () => lastBook != null ? readBook(context, lastBook) : openTarjama(context),
                   child: Row(children: [
-                    BookCover(null, asset: 'assets/covers/tarjama.webp', width: 40),
+                    lastBook != null ? BookCover(lastBook, width: 40) : const BookCover(null, asset: 'assets/covers/tarjama.webp', width: 40),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('تابع قراءة الترجمة', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+                        Text(lastBook != null ? 'تابع قراءة «${lastBook.title}»' : 'تابع قراءة الترجمة', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 6),
-                        ProgressLine(at / lib.tarjama.pages),
+                        ProgressLine(total > 0 ? at / total : 0),
                         const SizedBox(height: 5),
-                        Text('وصلت إلى الصفحة $at من ${lib.tarjama.pages}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: mutedOf(context))),
+                        Text('وصلت إلى الصفحة $at من $total', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: mutedOf(context))),
                       ]),
                     ),
                     const SizedBox(width: 8),

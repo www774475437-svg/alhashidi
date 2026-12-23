@@ -25,7 +25,11 @@ class _SavedTabState extends State<SavedTab> {
           final top = MediaQuery.of(context).padding.top;
           final books = [for (final id in s.favBooks) if (lib.byId[id] != null) lib.byId[id]!];
           final posts = lib.posts.where((p) => s.favPosts.contains(p.id)).toList();
-          final marks = s.marks['tarjama'] ?? const <int>[];
+          final marks = <(String, int)>[
+            for (final e in s.marks.entries)
+              if (e.key == 'tarjama' || lib.byId[e.key] != null)
+                for (final p in e.value) (e.key, p),
+          ];
           final body = <Widget>[];
           if (_i == 0) {
             if (books.isEmpty) {
@@ -43,15 +47,15 @@ class _SavedTabState extends State<SavedTab> {
             }
           } else {
             if (marks.isEmpty) {
-              body.add(const Padding(padding: EdgeInsets.only(top: 60), child: Nothing(CupertinoIcons.bookmark, 'الصفحات التي تعلّمها في ترجمة الشيخ تجدها هنا')));
+              body.add(const Padding(padding: EdgeInsets.only(top: 60), child: Nothing(CupertinoIcons.bookmark, 'الصفحات التي تعلّمها في الكتب والترجمة تجدها هنا')));
             } else {
               body.add(RowsCard(indent: 62, children: [
-                for (final p in marks)
+                for (final m in marks)
                   GroupTile(
                     icon: CupertinoIcons.bookmark_fill,
-                    title: lib.tarjama.headOf(p),
-                    subtitle: 'ترجمة الشيخ · صفحة $p',
-                    onTap: () => openTarjama(context, page: p),
+                    title: m.$1 == 'tarjama' ? lib.tarjama.headOf(m.$2) : lib.byId[m.$1]!.title,
+                    subtitle: m.$1 == 'tarjama' ? 'ترجمة الشيخ · صفحة ${m.$2}' : 'صفحة ${m.$2}',
+                    onTap: () => m.$1 == 'tarjama' ? openTarjama(context, page: m.$2) : readBook(context, lib.byId[m.$1]!, page: m.$2),
                   ),
               ]));
             }

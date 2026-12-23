@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../data/content.dart';
+import '../services/shelf.dart';
 import '../services/store.dart';
 import 'kit.dart';
 import 'library_tab.dart';
@@ -16,9 +17,11 @@ class BookPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Store.I,
+        listenable: Listenable.merge([Store.I, Shelf.I]),
         builder: (context, _) {
           final lib = Content.I;
+          final kept = Shelf.I.has(b.id);
+          final at = Store.I.places[b.id];
           final look = lookOf(b.cat);
           final fav = Store.I.favBooks.contains(b.id);
           final from = lib.ofBook[b.id] ?? const <Post>[];
@@ -63,12 +66,27 @@ class BookPage extends StatelessWidget {
                 const SizedBox(height: 14),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SoftButton(label: 'اقرأ الكتاب', icon: CupertinoIcons.book, onTap: () => openLink(context, b.url)),
+                  child: SoftButton(
+                      label: at != null && at > 1 ? 'تابع القراءة من الصفحة $at' : 'اقرأ الكتاب', icon: CupertinoIcons.book, onTap: () => readBook(context, b)),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(30, 10, 30, 0),
-                  child: Text('يُفتح الكتاب الآن بصفحاته المصوّرة من مصدره المنشور، والقراءة داخل التطبيق تأتي مع حفظ الكتب في خزانة التطبيق.',
-                      textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, height: 1.8, fontWeight: FontWeight.w500, color: mutedOf(context))),
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                  child: kept
+                      ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Icon(CupertinoIcons.checkmark_circle_fill, size: 16, color: toneOf(context)),
+                          const SizedBox(width: 6),
+                          Text('محفوظ في جهازك، يُقرأ بلا شبكة', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: mutedOf(context))),
+                          const SizedBox(width: 10),
+                          GestureDetector(
+                            onTap: () async {
+                              await Shelf.I.remove(b.id);
+                              if (context.mounted) toast(context, 'أزيل ملف الكتاب من جهازك');
+                            },
+                            child: Text('إزالة الملف', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: toneOf(context))),
+                          ),
+                        ])
+                      : Text('يُحضَر الكتاب إلى جهازك عند أول فتح (${b.size})، ثم يُقرأ داخل التطبيق بلا شبكة.',
+                          textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, height: 1.8, fontWeight: FontWeight.w500, color: mutedOf(context))),
                 ),
                 if (from.isNotEmpty) ...[
                   const SectionHead('مما نُشر من هذا الكتاب'),

@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/content.dart';
+import 'services/shelf.dart';
 import 'services/store.dart';
 import 'ui/ask.dart';
 import 'ui/book_page.dart';
@@ -28,6 +29,7 @@ Future<void> main() async {
   await Store.I.load();
   uiTone = Store.I.tone.clamp(0, kTones.length - 1);
   await Content.I.load();
+  await Shelf.I.load();
   runApp(const HashidiApp());
 }
 
