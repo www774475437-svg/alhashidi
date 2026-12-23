@@ -19,4 +19,9 @@ t = g.read_text(encoding='utf-8')
 if 'abiFilters' not in t:
     t = t.replace('versionName = flutter.versionName', 'versionName = flutter.versionName\n        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }', 1)
     g.write_text(t, encoding='utf-8')
+# the app's own machine code is pressed inside the file, so the file to send and download is about half the size
+t = g.read_text(encoding='utf-8')
+if 'useLegacyPackaging' not in t:
+    t = t.replace('android {', 'android {\n    packaging { jniLibs { useLegacyPackaging = true } }', 1)
+    g.write_text(t, encoding='utf-8')
 print('android patched')
