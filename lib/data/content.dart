@@ -45,6 +45,9 @@ class Book {
   final String id, title, sub, cat, url;
   final int pages, bytes;
   final bool cover;
+
+  /// Other places the same book is published in, tried in order when the first does not answer.
+  final List<String> spare;
   late final String key = norm('$title $sub $cat');
   Book.from(Map<String, dynamic> m)
       : id = '${m['id']}',
@@ -54,7 +57,8 @@ class Book {
         url = '${m['u'] ?? ''}',
         pages = (m['n'] as num?)?.toInt() ?? 0,
         bytes = (m['z'] as num?)?.toInt() ?? 0,
-        cover = m['k'] == 1;
+        cover = m['k'] == 1,
+        spare = [for (final v in (m['v'] as List? ?? const [])) '$v'];
   String get asset => 'assets/covers/$id.webp';
   String get size => bytes >= 1048576 ? '${(bytes / 1048576).toStringAsFixed(1)} م.ب' : '${(bytes / 1024).round()} ك.ب';
 }

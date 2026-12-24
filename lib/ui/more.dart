@@ -11,7 +11,7 @@ import 'posts.dart';
 import 'tarjama_page.dart';
 
 const kBuild = String.fromEnvironment('BUILD', defaultValue: '1');
-const kVersion = '1.1';
+const kVersion = '1.2';
 const kTelegram = 'https://t.me/alhsaar4';
 
 class MoreTab extends StatelessWidget {

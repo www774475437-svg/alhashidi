@@ -16,6 +16,10 @@ class Shelf extends ChangeNotifier {
   final Set<String> saved = {};
   final Map<String, ValueNotifier<double>> _running = {};
   final Map<String, HttpClient> _clients = {};
+  final Set<String> _stopped = {};
+
+  /// Files of an edition the sheikh has since replaced: the book is brought again in its new edition.
+  static const _replaced = {'b03': 1965908};
 
   Future<void> load() async {
     if (kIsWeb) return;
@@ -25,7 +29,14 @@ class Shelf extends ChangeNotifier {
       if (!await _dir!.exists()) await _dir!.create(recursive: true);
       await for (final f in _dir!.list()) {
         final name = f.uri.pathSegments.last;
-        if (name.endsWith('.pdf')) saved.add(name.substring(0, name.length - 4));
+        if (name.endsWith('.pdf')) {
+          final id = name.substring(0, name.length - 4);
+          if (f is File && _replaced[id] != null && await f.length() == _replaced[id]) {
+            await f.delete();
+          } else {
+            saved.add(id);
+          }
+        }
         if (name.endsWith('.part')) {
           try {
             await f.delete();
@@ -49,43 +60,16 @@ class Shelf extends ChangeNotifier {
     _running[b.id] = note;
     notifyListeners();
     final part = File('${_dir!.path}/${b.id}.part');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 25);
-    _clients[b.id] = client;
     var ok = false;
     try {
-      Uri uri;
-      try {
-        uri = Uri.parse(Uri.encodeFull(Uri.decodeFull(b.url)));
-      } catch (_) {
-        uri = Uri.parse(b.url);
+      for (final url in [b.url, ...b.spare]) {
+        if (_stopped.contains(b.id)) break;
+        note.value = 0;
+        ok = await _bring(b, url, part, note);
+        if (ok) break;
       }
-      final req = await client.getUrl(uri);
-      req.headers.set(HttpHeaders.userAgentHeader, 'Mozilla/5.0 (Mobile) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/604.1');
-      final res = await req.close();
-      if (res.statusCode == 200) {
-        final total = res.contentLength > 0 ? res.contentLength : (b.bytes > 0 ? b.bytes : 1);
-        final sink = part.openWrite();
-        var got = 0;
-        await for (final chunk in res) {
-          sink.add(chunk);
-          got += chunk.length;
-          note.value = (got / total).clamp(0.0, 1.0);
-        }
-        await sink.flush();
-        await sink.close();
-        // a real book file begins with these four letters; a page of words in its place is not kept
-        final head = await part.openRead(0, 4).first;
-        if (got > 1000 && String.fromCharCodes(head) == '%PDF') {
-          await part.rename(pathOf(b.id));
-          saved.add(b.id);
-          ok = true;
-        }
-      }
-    } catch (_) {
-      ok = false;
     } finally {
-      client.close(force: true);
-      _clients.remove(b.id);
+      _stopped.remove(b.id);
       _running.remove(b.id);
       if (!ok) {
         try {
@@ -97,7 +81,54 @@ class Shelf extends ChangeNotifier {
     return ok;
   }
 
-  void cancel(String id) => _clients[id]?.close(force: true);
+  /// One try from one place.
+  Future<bool> _bring(Book b, String url, File part, ValueNotifier<double> note) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    _clients[b.id] = client;
+    try {
+      Uri uri;
+      try {
+        uri = Uri.parse(Uri.encodeFull(Uri.decodeFull(url)));
+      } catch (_) {
+        uri = Uri.parse(url);
+      }
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.userAgentHeader, 'Mozilla/5.0 (Mobile) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/604.1');
+      final res = await req.close().timeout(const Duration(seconds: 25));
+      if (res.statusCode != 200) return false;
+      final whole = res.contentLength;
+      final total = whole > 0 ? whole : (b.bytes > 0 ? b.bytes : 1);
+      final sink = part.openWrite();
+      var got = 0;
+      try {
+        await for (final chunk in res.timeout(const Duration(seconds: 30))) {
+          sink.add(chunk);
+          got += chunk.length;
+          note.value = (got / total).clamp(0.0, 1.0);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      // a real book file begins with these four letters; a page of words in its place is not kept
+      final head = await part.openRead(0, 4).first;
+      if (got <= 1000 || (whole > 0 && got != whole) || String.fromCharCodes(head) != '%PDF') return false;
+      await part.rename(pathOf(b.id));
+      saved.add(b.id);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+      _clients.remove(b.id);
+    }
+  }
+
+  void cancel(String id) {
+    if (!_running.containsKey(id)) return;
+    _stopped.add(id);
+    _clients[id]?.close(force: true);
+  }
 
   Future<void> remove(String id) async {
     try {
