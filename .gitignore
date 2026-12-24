@@ -10,3 +10,5 @@ android/
 ios/
 web/
 .metadata
+node_modules/
+.wrangler/

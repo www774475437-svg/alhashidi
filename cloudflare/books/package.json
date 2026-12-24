@@ -1,0 +1,7 @@
+{
+  "name": "alhashidi-books",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "(wrangler r2 bucket create alhashidi-books || true) && wrangler deploy" },
+  "devDependencies": { "wrangler": "^4" }
+}
