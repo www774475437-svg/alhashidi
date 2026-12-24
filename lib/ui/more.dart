@@ -11,7 +11,7 @@ import 'posts.dart';
 import 'tarjama_page.dart';
 
 const kBuild = String.fromEnvironment('BUILD', defaultValue: '1');
-const kVersion = '1.2';
+const kVersion = '1.3';
 const kTelegram = 'https://t.me/alhsaar4';
 
 class MoreTab extends StatelessWidget {
@@ -43,12 +43,15 @@ class MoreTab extends StatelessWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                  child: Row(children: [
-                    const Expanded(child: Text('لون التطبيق', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16.5))),
-                    for (var i = 0; i < kTones.length; i++)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 10),
-                        child: Tooltip(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const Expanded(child: Text('لون التطبيق', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16.5))),
+                      Text(kTones[s.tone.clamp(0, kTones.length - 1)].$1, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: mutedOf(context))),
+                    ]),
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 12, runSpacing: 12, children: [
+                      for (var i = 0; i < kTones.length; i++)
+                        Tooltip(
                           message: kTones[i].$1,
                           child: Pulse(
                             low: 0.86,
@@ -60,19 +63,22 @@ class MoreTab extends StatelessWidget {
                               },
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 160),
-                                width: 30,
-                                height: 30,
+                                width: 34,
+                                height: 34,
                                 decoration: BoxDecoration(
-                                  color: isDark(context) ? kTones[i].$3 : kTones[i].$2,
+                                  gradient: LinearGradient(
+                                      begin: Alignment.topRight,
+                                      end: Alignment.bottomLeft,
+                                      colors: isDark(context) ? [kTones[i].$3, kTones2[i].$2] : [kTones[i].$2, kTones2[i].$1]),
                                   shape: BoxShape.circle,
                                   border: Border.all(color: s.tone == i ? inkOf(context) : Colors.transparent, width: 2.2),
                                 ),
-                                child: s.tone == i ? Icon(CupertinoIcons.checkmark_alt, size: 15, color: isDark(context) ? Colors.black : Colors.white) : null,
+                                child: s.tone == i ? Icon(CupertinoIcons.checkmark_alt, size: 16, color: isDark(context) ? Colors.black : Colors.white) : null,
                               ),
                             ),
                           ),
                         ),
-                      ),
+                    ]),
                   ]),
                 ),
                 Padding(

@@ -14,13 +14,29 @@ const kGold = Color(0xFFC9A24A);
 const kGreen = Color(0xFF2E8B63);
 const kRed = Color(0xFFD64545);
 
-/// The tones he can choose from: its name, its colour by day, and by night.
+/// The tones he can choose from: its name, its colour by day, and by night. The brown is the app's own.
 const List<(String, Color, Color)> kTones = [
   ('الحبري', Color(0xFF2C5E8C), Color(0xFF9CC3EE)),
   ('العنّابي', Color(0xFF8C2F39), Color(0xFFEBA3AB)),
   ('الزيتوني', Color(0xFF5C6B2E), Color(0xFFC6D391)),
-  ('البنّي', Color(0xFF8A5E24), Color(0xFFD2B27A)),
+  ('البنّي', Color(0xFF8B5A27), Color(0xFFD6B47C)),
   ('الرصاصي', Color(0xFF48484A), Color(0xFFE5E5EA)),
+  ('العنّابي والذهبي', Color(0xFF7A1E2C), Color(0xFFE9B58E)),
+  ('الزمرّدي', Color(0xFF12695A), Color(0xFF8FD6C2)),
+  ('البنفسجي', Color(0xFF5B3B8C), Color(0xFFC9B4F0)),
+];
+
+/// The colour each tone shades into, by day and by night, so a mark is graded and not flat.
+/// The brown leans a little towards the burgundy of the sheikh's own mark.
+const List<(Color, Color)> kTones2 = [
+  (Color(0xFF3B4C9A), Color(0xFFB3B8F4)),
+  (Color(0xFF6A2452), Color(0xFFE3A6CF)),
+  (Color(0xFF2F6B4A), Color(0xFF9CD6B0)),
+  (Color(0xFF7C3F30), Color(0xFFE2A692)),
+  (Color(0xFF2F3A4A), Color(0xFFC9D3E0)),
+  (Color(0xFFB0832F), Color(0xFFE6C77C)),
+  (Color(0xFF256C93), Color(0xFF9CCBEA)),
+  (Color(0xFF8C3A6E), Color(0xFFEBB0D2)),
 ];
 int uiTone = 0;
 
@@ -34,6 +50,26 @@ String? aboutOf(String s) => null;
 
 bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 Color toneOf(BuildContext c) => isDark(c) ? kTones[uiTone].$3 : kTones[uiTone].$2;
+Color tone2Of(BuildContext c) => isDark(c) ? kTones2[uiTone].$2 : kTones2[uiTone].$1;
+
+/// The tone graded into its companion: what fills the marks, lines and main buttons.
+LinearGradient toneGrad(BuildContext c, {AlignmentGeometry begin = Alignment.topRight, AlignmentGeometry end = Alignment.bottomLeft, double alpha = 1}) =>
+    LinearGradient(begin: begin, end: end, colors: [toneOf(c).withValues(alpha: alpha), tone2Of(c).withValues(alpha: alpha)]);
+
+/// «اسأل الشيخ» opens with the accounts of the app; until they are joined its place is not shown.
+const bool kAsk = bool.fromEnvironment('ASK');
+
+/// Words or a sign painted with the graded tone.
+class ToneShade extends StatelessWidget {
+  final Widget child;
+  const ToneShade({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (r) => toneGrad(context).createShader(r),
+        child: child,
+      );
+}
 Color inkOf(BuildContext c) => isDark(c) ? Colors.white : const Color(0xFF1C1C1E);
 Color mutedOf(BuildContext c) => isDark(c) ? const Color(0xFFAEAEB2) : const Color(0xFF8A8A8E);
 
@@ -844,9 +880,7 @@ class SoftButton extends StatelessWidget {
           : [Colors.white.withValues(alpha: 0.92), Colors.white.withValues(alpha: 0.72)];
       ink = inkOf(context);
     } else {
-      faces = dark
-          ? [const Color(0xFFFFFFFF), const Color(0xFFE5E5EA)]
-          : [const Color(0xFF2C2C2E), const Color(0xFF1C1C1E)];
+      faces = [toneOf(context), tone2Of(context)];
       ink = dark ? Colors.black : Colors.white;
     }
     final off = onTap == null;
@@ -867,7 +901,7 @@ class SoftButton extends StatelessWidget {
                 child: Ink(
                   decoration: BoxDecoration(
                     borderRadius: r,
-                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: faces),
+                    gradient: LinearGradient(begin: color == null && !soft ? Alignment.topRight : Alignment.topCenter, end: color == null && !soft ? Alignment.bottomLeft : Alignment.bottomCenter, colors: faces),
                     border: Border.all(color: Colors.white.withValues(alpha: (soft || color != null) && !dark ? 0.95 : 0.22), width: 1),
                   ),
                   child: InkWell(

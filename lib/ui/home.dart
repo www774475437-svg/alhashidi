@@ -31,7 +31,7 @@ class HomeTab extends StatelessWidget {
               Expanded(child: Waiting(failed: lib.failed, onRetry: lib.load, words: 'تعذّر فتح المحتوى')),
             ]);
           }
-          final feed = lib.feed;
+          final feed = kAsk ? lib.feed : [for (final f in lib.feed) if (f.kind != 'ask') f];
           final last = Store.I.recent.isEmpty ? null : Store.I.recent.first;
           final lastBook = last == null ? null : lib.byId[last];
           final at = last == null ? null : Store.I.places[last];
@@ -107,7 +107,7 @@ class _Head extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text(kAppName, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.3)),
+              const ToneShade(child: Text(kAppName, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.3))),
               Text('كتبه، وترجمته، ودرره', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.5, color: mutedOf(context))),
             ]),
           ),
@@ -161,7 +161,7 @@ class _BookCard extends StatelessWidget {
         const SizedBox(width: 20),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('من كتب الشيخ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: toneOf(context))),
+            const ToneShade(child: Text('من كتب الشيخ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
             const SizedBox(height: 4),
             Text(b.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, height: 1.45)),
             if (b.sub.isNotEmpty)
@@ -227,7 +227,7 @@ class _Facts extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(children: [
-                  Icon(icon, size: 22, color: toneOf(context)),
+                  ToneShade(child: Icon(icon, size: 22)),
                   const SizedBox(height: 6),
                   Text(n, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, height: 1.2)),
                   Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: mutedOf(context))),

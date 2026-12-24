@@ -86,7 +86,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   final _nav = GlobalKey<NavigatorState>();
   final _tabs = GlobalKey<_TabsState>();
-  int _i = (int.tryParse(_ask['tab'] ?? '') ?? 0).clamp(0, 4);
+  int _i = (int.tryParse(_ask['tab'] ?? '') ?? 0).clamp(0, NavBar.items.length - 1);
   bool _small = false;
   bool _bar = true;
 
@@ -210,7 +210,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
   }
 
   void toTop(int i) {
-    final c = _scroll[i];
+    final c = _scroll[kAsk || i < 2 ? i : i + 1];
     if (c.hasClients) c.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
   }
 
@@ -230,7 +230,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
           child: IndexedStack(index: _i, children: [
             HomeTab(onLibrary: () => widget.go(1), onAsk: () => widget.go(2), controller: _scroll[0]),
             LibraryTab(controller: _scroll[1]),
-            AskTab(controller: _scroll[2]),
+            if (kAsk) AskTab(controller: _scroll[2]),
             SavedTab(controller: _scroll[3]),
             MoreTab(controller: _scroll[4]),
           ]),

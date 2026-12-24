@@ -68,7 +68,7 @@ class PostPage extends StatelessWidget {
             if (p.head.isNotEmpty) ...[
               Text(p.head, style: const TextStyle(fontFamily: 'Amiri', fontWeight: FontWeight.w700, fontSize: 27, height: 1.6)),
               const SizedBox(height: 6),
-              Align(alignment: AlignmentDirectional.centerStart, child: Container(width: 54, height: 2.4, decoration: BoxDecoration(color: toneOf(context), borderRadius: BorderRadius.circular(2)))),
+              Align(alignment: AlignmentDirectional.centerStart, child: Container(width: 54, height: 2.4, decoration: BoxDecoration(gradient: toneGrad(context, begin: AlignmentDirectional.centerStart, end: AlignmentDirectional.centerEnd), borderRadius: BorderRadius.circular(2)))),
               const SizedBox(height: 14),
             ],
             SelectionArea(child: Text(p.text, textAlign: TextAlign.justify, style: TextStyle(fontFamily: 'Amiri', fontSize: Store.I.fontSize, height: 2.0, color: inkOf(context)))),

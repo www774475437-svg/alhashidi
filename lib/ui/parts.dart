@@ -306,8 +306,15 @@ class ProgressLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipRRect(
         borderRadius: BorderRadius.circular(height),
-        child: LinearProgressIndicator(
-            value: value.clamp(0, 1), minHeight: height, color: toneOf(context), backgroundColor: isDark(context) ? Colors.white12 : const Color(0x14000000)),
+        child: Container(
+          height: height,
+          color: isDark(context) ? Colors.white12 : const Color(0x14000000),
+          alignment: AlignmentDirectional.centerStart,
+          child: FractionallySizedBox(
+            widthFactor: value.clamp(0.0, 1.0).toDouble(),
+            child: DecoratedBox(decoration: BoxDecoration(gradient: toneGrad(context, begin: AlignmentDirectional.centerStart, end: AlignmentDirectional.centerEnd)), child: const SizedBox.expand()),
+          ),
+        ),
       );
 }
 
@@ -448,11 +455,11 @@ class PearlCard extends StatelessWidget {
         Row(children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-            child: Text(p.own ? 'من درر الشيخ' : 'من منتقياته', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tone)),
+            decoration: BoxDecoration(gradient: toneGrad(context, alpha: isDark(context) ? 0.2 : 0.13), borderRadius: BorderRadius.circular(20)),
+            child: ToneShade(child: Text(p.own ? 'من درر الشيخ' : 'من منتقياته', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
           ),
           const Spacer(),
-          Icon(CupertinoIcons.quote_bubble_fill, size: 20, color: tone.withValues(alpha: 0.35)),
+          Opacity(opacity: 0.4, child: const ToneShade(child: Icon(CupertinoIcons.quote_bubble_fill, size: 20))),
         ]),
         if (p.head.isNotEmpty) ...[
           const SizedBox(height: 12),

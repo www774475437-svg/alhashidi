@@ -21,13 +21,14 @@ class NavBar extends StatefulWidget {
       required this.collapsed,
       required this.onExpand});
 
-  static const List<(IconData, String)> items = [
+  static const List<(IconData, String)> _all = [
     (CupertinoIcons.house_fill, 'الرئيسية'),
     (CupertinoIcons.book_fill, 'المكتبة'),
     (CupertinoIcons.chat_bubble_text_fill, 'اسأل الشيخ'),
     (CupertinoIcons.bookmark_fill, 'محفوظاتي'),
     (CupertinoIcons.ellipsis_circle_fill, 'المزيد'),
   ];
+  static final List<(IconData, String)> items = kAsk ? _all : [_all[0], _all[1], _all[3], _all[4]];
 
   @override
   State<NavBar> createState() => _NavBarState();
@@ -50,7 +51,7 @@ class _NavBarState extends State<NavBar> {
     final dark = isDark(context);
     final idle = dark ? const Color(0xFFF2F2F7) : const Color(0xFF1C1C1E);
     final tone = toneOf(context);
-    const items = NavBar.items;
+    final items = NavBar.items;
     final cur = widget.selected;
     final live = _drag != null;
 

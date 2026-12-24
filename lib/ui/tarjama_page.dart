@@ -45,7 +45,7 @@ class TarjamaCard extends StatelessWidget {
                 gradient: LinearGradient(
                     begin: Alignment.topRight,
                     end: Alignment.bottomLeft,
-                    colors: [tone.withValues(alpha: dark ? 0.26 : 0.16), tone.withValues(alpha: dark ? 0.06 : 0.03)]),
+                    colors: [tone.withValues(alpha: dark ? 0.28 : 0.17), tone2Of(context).withValues(alpha: dark ? 0.1 : 0.05)]),
               ),
               padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -54,7 +54,7 @@ class TarjamaCard extends StatelessWidget {
                   const SizedBox(width: 20),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('ترجمة الشيخ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tone)),
+                      const ToneShade(child: Text('ترجمة الشيخ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800))),
                       const SizedBox(height: 4),
                       const Text('أبو عبد الله فيصل بن عبده قائد الحاشدي', style: TextStyle(fontSize: 19.5, fontWeight: FontWeight.w800, height: 1.5)),
                       const SizedBox(height: 6),
