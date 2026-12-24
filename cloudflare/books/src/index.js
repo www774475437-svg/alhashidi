@@ -6,7 +6,7 @@
 //   PUT /b/<id>.pdf   accepts only the exact file listed in books.json (size and SHA-256), so no key is needed
 import books from './books.json';
 import { CORS } from './hub.js';
-import { invitePage, privacyPage, homePage } from './pages.js';
+import { invitePage, privacyPage, homePage, deletePage } from './pages.js';
 
 export { Hub } from './hub.js';
 
@@ -21,6 +21,7 @@ export default {
     }
     if (req.method === 'GET' && pathname === '/') return homePage();
     if (req.method === 'GET' && pathname === '/privacy') return privacyPage();
+    if (req.method === 'GET' && pathname === '/delete') return deletePage();
     if (req.method === 'GET' && pathname.startsWith('/j/')) return invitePage(pathname.slice(3), env, req);
     if (pathname === '/status' && req.method === 'GET') {
       const have = {};

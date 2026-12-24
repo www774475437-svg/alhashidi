@@ -24,6 +24,12 @@ export const privacyPage = () => shell('سياسة الخصوصية - ' + APP, `
 <p>لأي سؤال عن الخصوصية: <a href="https://t.me/alhsaar4">تواصل مع المطوّر</a>.</p>
 <hr><div dir="ltr" style="text-align:left"><h2>Privacy Policy (English summary)</h2><p>Reading books, the biography and articles needs no account and collects nothing. If you send a question through “Ask the Sheikh”, the app creates an anonymous account (an account number and a key stored on your device, plus a display name if you type one) and stores your question and its answer on our server. We ask for no e-mail, phone number or password. Questions are read only by the sheikh and the helpers he allows. You can delete your account and all your questions at any time from More → My account → Delete account. No ads, no tracking, no data sharing.</p></div>`);
 
+export const deletePage = () => shell('حذف الحساب - ' + APP, `<h1>حذف الحساب وبياناته</h1><small>تطبيق «${APP}»</small>
+<div class="card"><h2>من داخل التطبيق</h2><ol><li>افتح التطبيق ثم «المزيد».</li><li>اختر «حسابي».</li><li>اضغط «حذف الحساب» ثم أكّد.</li></ol><p>يُحذف فورًا ونهائيًا: رقم حسابك، واسمك إن كتبته، وكل أسئلتك وأجوبتها. لا يبقى منها شيء في الخادم.</p></div>
+<div class="card"><h2>إن لم تستطع فتح التطبيق</h2><p>راسل المطوّر واذكر رقم حسابك، فيُحذف حسابك وكل ما يتبعه خلال 7 أيام: <a href="https://t.me/alhsaar4">تواصل مع المطوّر</a>.</p></div>
+<p><a href="/privacy">سياسة الخصوصية</a></p>
+<hr><div dir="ltr" style="text-align:left"><h2>Delete your account and data</h2><p>App: Sheikh Faisal Al-Hashidi (developer: Abu Abdulrahman Al-Athari).</p><p>In the app: More → My account → Delete account, then confirm. Your account number, your display name (if any) and all your questions and their answers are deleted from our server immediately and permanently. Nothing is retained.</p><p>If you cannot open the app, contact the developer at <a href="https://t.me/alhsaar4">t.me/alhsaar4</a> with your account number and the account and all its data will be deleted within 7 days.</p></div>`);
+
 export async function invitePage(code, env, req) {
   code = code.replace(/[^0-9a-zA-Z-]/g, '').slice(0, 80);
   let info = null;
