@@ -17,8 +17,9 @@ class Reply {
   List<Map<String, dynamic>> list([String k = 'list']) => [for (final x in (data?[k] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
 }
 
-/// The reader's account. It needs no e-mail and no password: a key made for this phone and kept on it,
-/// and a number the reader can give to whoever adds him. It is made only when it is first needed.
+/// The reader's account: a key made for this phone and kept on it, and a number the reader can give to
+/// whoever adds him. It is made only when it is first needed. Whoever wishes ties it to his e-mail (see
+/// Mail), and then the same account opens on another phone.
 class Account extends ChangeNotifier {
   Account._();
   static final Account I = Account._();
@@ -28,6 +29,7 @@ class Account extends ChangeNotifier {
   int id = 0;
   String name = '';
   String role = ''; // '' a reader, 'mod' a supervisor, 'sheikh', 'dev'
+  String? email; // the e-mail the account is tied to, when its owner signed in
   List<String> perms = [];
   bool askOpen = false; // whether «اسأل الشيخ» takes questions
   int? defTone; // the colour the sheikh chose for everyone who has not chosen his own
@@ -62,6 +64,7 @@ class Account extends ChangeNotifier {
       name = '${me['name'] ?? ''}';
       role = '${me['role'] ?? ''}';
       perms = [for (final x in (me['perms'] as List? ?? const [])) '$x'];
+      email = me['email'] == null ? null : '${me['email']}';
     }
     final c = d['config'] as Map?;
     if (c != null) {
@@ -75,7 +78,7 @@ class Account extends ChangeNotifier {
     }
     if (save) {
       _p?.setString('acct_me', jsonEncode({
-        'me': {'id': id, 'name': name, 'role': role, 'perms': perms},
+        'me': {'id': id, 'name': name, 'role': role, 'perms': perms, 'email': email},
         'config': {'ask': askOpen, 'tone': defTone},
       }));
     }
@@ -113,6 +116,7 @@ class Account extends ChangeNotifier {
     name = '';
     role = '';
     perms = [];
+    email = null;
     answers = 0;
     inbox = 0;
     await _p?.remove('acct_key');
@@ -155,6 +159,32 @@ class Account extends ChangeNotifier {
       unawaited(refresh());
     }
     return r.error;
+  }
+
+  /// Ties the account to the e-mail the token proves. Null when done; an empty sentence when the e-mail
+  /// only waits for its owner to confirm it; otherwise why not.
+  Future<String?> tieMail(String token) async {
+    final e = await ensure();
+    if (e != null) return e;
+    final r = await call('POST', '/mail', {'idToken': token});
+    if (!r.ok) return r.error;
+    if (r.data!['verified'] != true) return '';
+    _take(r.data!);
+    return null;
+  }
+
+  /// This phone leaves the account it signed in to, and starts as a reader's phone again.
+  Future<String?> leaveMail() async {
+    if (!has) return null;
+    final r = await call('POST', '/mail/out');
+    if (!r.ok && has) return r.error;
+    if (r.ok && r.data!['left'] != true) {
+      // the account had no e-mail tied to it: it stays this phone's own
+      return null;
+    }
+    await _forget();
+    unawaited(refresh());
+    return null;
   }
 
   Future<String?> deleteForever() async {

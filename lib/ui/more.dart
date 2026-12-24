@@ -5,15 +5,17 @@ import 'package:share_plus/share_plus.dart';
 
 import '../data/content.dart';
 import '../services/account.dart';
+import '../services/mail.dart';
 import '../services/store.dart';
 import 'kit.dart';
 import 'parts.dart';
 import 'posts.dart';
+import 'mail.dart';
 import 'staff.dart';
 import 'tarjama_page.dart';
 
 const kBuild = String.fromEnvironment('BUILD', defaultValue: '1');
-const kVersion = '1.3';
+const kVersion = '1.4';
 const kTelegram = 'https://t.me/alhsaar4';
 
 class MoreTab extends StatefulWidget {
@@ -36,14 +38,13 @@ class _MoreTabState extends State<MoreTab> {
     _taps = 0;
     HapticFeedback.mediumImpact();
     if (!Account.I.isDev) {
-      final c = await askText(context, 'رمز المطوّر', hint: 'الصق رمز المطوّر هنا');
-      if (c == null || c.isEmpty || !mounted) return;
-      final e = await Account.I.join(c);
-      if (!mounted) return;
-      if (e != null || !Account.I.isDev) {
-        toast(context, e ?? 'هذه الخانة لحساب المطوّر فقط.', bad: true);
+      // the developer is known by his e-mail: he signs in, and the panel opens
+      if (Mail.I.linked) {
+        toast(context, 'هذه الخانة لحساب المطوّر فقط.', bad: true);
         return;
       }
+      await push(context, const MailPage(forStaff: true));
+      if (!mounted || !Account.I.isDev) return;
     }
     push(context, const StaffPanel());
   }
@@ -172,8 +173,9 @@ const kSources = [
 const kPrivacy = [
   ('القراءة بلا حساب', 'تصفح الكتب والترجمة والدرر والمقالات لا يحتاج حسابًا، ولا يُجمع فيه شيء عنك.'),
   ('ما الذي يُحفظ في جوالك؟', 'محفوظاتك وعلاماتك وموضع توقفك في القراءة واختيارك للمظهر، وكلها تبقى في جوالك ولا تُرسل إلى أي مكان.'),
-  ('«اسأل الشيخ»', 'إذا أرسلت سؤالًا يُنشأ لك حساب: رقم حساب، ومفتاح يبقى في جوالك، والاسم الذي تكتبه إن كتبت اسمًا. لا بريد ولا رقم هاتف ولا كلمة مرور. يُحفظ نص سؤالك وجوابه في خادم التطبيق، ولا يقرؤه إلا الشيخ ومن يأذن له من مشرفيه.'),
-  ('حذف حسابك', 'من «المزيد» ثم «حسابي» ثم «حذف الحساب»: يُحذف حسابك وأسئلتك وأجوبتها من الخادم نهائيًا.'),
+  ('«اسأل الشيخ»', 'إذا أرسلت سؤالًا يُنشأ لك حساب: رقم حساب، ومفتاح يبقى في جوالك، والاسم الذي تكتبه إن كتبت اسمًا. يُحفظ نص سؤالك وجوابه في خادم التطبيق، ولا يقرؤه إلا الشيخ ومن يأذن له من مشرفيه.'),
+  ('الدخول بالبريد (اختياري)', 'إن سجّلت الدخول ببريدك حُفظ بريدك مع حسابك، ليعود حسابك كما هو إذا غيّرت جوالك. الدخول يتم عبر خدمة Firebase من Google، وكلمة المرور تُحفظ عندها مشفّرة ولا تصل إلى خادم التطبيق. لا نرسل إلى بريدك إلا رسالة التفعيل ورسالة تغيير كلمة المرور إذا طلبتها.'),
+  ('حذف حسابك', 'من «المزيد» ثم «حسابي» ثم «حذف الحساب»: يُحذف حسابك وبريدك وأسئلتك وأجوبتها نهائيًا.'),
   ('ما لا نفعله', 'لا إعلانات، ولا تتبّع، ولا بيع للمعلومات، ولا مشاركة لها مع أحد.'),
   ('الشبكة', 'تُستعمل الشبكة لإحضار الكتاب الذي تفتحه إلى جوالك، ثم يُقرأ بلا شبكة، ولإرسال الأسئلة واستقبال أجوبتها.'),
   ('التواصل', 'لأي سؤال عن الخصوصية تواصل مع المطوّر من صفحة «المزيد».'),

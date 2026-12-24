@@ -22,7 +22,7 @@ Future<void> openLink(BuildContext c, String url) async {
   }
 }
 
-void push(BuildContext c, Widget page) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => page));
+Future<void> push(BuildContext c, Widget page) => Navigator.of(c).push<void>(MaterialPageRoute(builder: (_) => page));
 
 /// A round crystal button at the top of a page, the same size and look as the way-back button.
 class TopAction extends StatelessWidget {

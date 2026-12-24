@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/content.dart';
 import 'services/account.dart';
+import 'services/mail.dart';
 import 'services/shelf.dart';
 import 'services/store.dart';
 import 'ui/ask.dart';
@@ -19,6 +20,7 @@ import 'ui/posts.dart';
 import 'ui/reader.dart';
 import 'ui/saved.dart';
 import 'ui/search.dart';
+import 'ui/mail.dart';
 import 'ui/staff.dart';
 import 'ui/tarjama_page.dart';
 
@@ -29,6 +31,7 @@ final Map<String, String> _ask = kIsWeb ? Uri.base.queryParameters : const {};
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Store.I.load();
+  await Mail.I.load();
   await Account.I.load();
   _look();
   await Content.I.load();
@@ -117,6 +120,7 @@ class _ShellState extends State<Shell> {
           'post' => lib.articles.isEmpty ? null : PostPage(lib.articles[(int.tryParse(_ask['n'] ?? '') ?? 0).clamp(0, lib.articles.length - 1)]),
           'search' => const SearchPage(),
           'account' => const AccountPage(),
+          'mail' => const MailPage(),
           'staff' => const StaffPanel(),
           _ => null,
         };

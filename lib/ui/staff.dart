@@ -5,8 +5,10 @@ import 'package:share_plus/share_plus.dart';
 
 import '../data/content.dart';
 import '../services/account.dart';
+import '../services/mail.dart';
 import '../services/store.dart';
 import 'kit.dart';
+import 'mail.dart';
 import 'parts.dart';
 
 /// «حسابي»: the reader's number and name, the place of an invitation's code, and deleting the account.
@@ -48,15 +50,19 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Future<void> _delete() async {
-    if (!await confirm(context, 'حذف الحساب', 'يُحذف حسابك واسمك وأسئلتك وأجوبتها من الخادم نهائيًا، ولا يمكن التراجع. محفوظاتك تبقى في جوالك.', yes: 'حذف الحساب', danger: true)) return;
-    await _run(Account.I.deleteForever, done: 'حُذف الحساب');
+    if (!await confirm(context, 'حذف الحساب', 'يُحذف حسابك واسمك وبريدك وأسئلتك وأجوبتها نهائيًا، ولا يمكن التراجع. محفوظاتك تبقى في جوالك.', yes: 'حذف الحساب', danger: true)) return;
+    await _run(() async {
+      // the sign-in goes first, then the account with all that is in it
+      final e = await Mail.I.deleteSignIn();
+      return e ?? await Account.I.deleteForever();
+    }, done: 'حُذف الحساب');
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('حسابي')),
         body: ListenableBuilder(
-          listenable: Account.I,
+          listenable: Listenable.merge([Account.I, Mail.I]),
           builder: (context, _) {
             final a = Account.I;
             return ListView(
@@ -79,7 +85,7 @@ class _AccountPageState extends State<AccountPage> {
                 if (!a.has)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 14, 24, 4),
-                    child: Text('يُنشأ حسابك حين ترسل أول سؤال للشيخ، أو حين تدخل رمز دعوة. لا بريد ولا كلمة مرور: مفتاح يبقى في جوالك، ورقم حساب تعطيه لمن يضيفك.',
+                    child: Text('يُنشأ حسابك حين ترسل أول سؤال للشيخ، أو حين تسجّل الدخول ببريدك. والدخول بالبريد اختياري: يحفظ حسابك فيعود كما هو إذا غيّرت جوالك.',
                         style: TextStyle(fontSize: 13.5, height: 1.8, fontWeight: FontWeight.w500, color: mutedOf(context))),
                   ),
                 GroupCard(children: [
@@ -99,6 +105,12 @@ class _AccountPageState extends State<AccountPage> {
                       },
                     ),
                   GroupTile(icon: CupertinoIcons.person_fill, title: 'الاسم', subtitle: a.name.isEmpty ? 'لم تكتب اسمًا' : a.name, onTap: _busy ? null : _name),
+                  GroupTile(
+                    icon: CupertinoIcons.envelope_fill,
+                    title: 'الدخول بالبريد',
+                    subtitle: Mail.I.linked ? (a.email ?? '') : (Mail.I.signedIn ? 'بقيت خطوة: فعّل بريدك' : 'يحفظ حسابك، ويعرّف بالشيخ ومشرفيه'),
+                    onTap: () => push(context, const MailPage()),
+                  ),
                   GroupTile(icon: CupertinoIcons.ticket_fill, title: 'لديّ رمز دعوة', subtitle: 'للشيخ ومشرفيه', onTap: _busy ? null : _code),
                 ]),
                 if (a.has)
@@ -122,7 +134,7 @@ class StaffPanel extends StatefulWidget {
 
 class _StaffPanelState extends State<StaffPanel> {
   Map<String, dynamic>? _stats;
-  List<Map<String, dynamic>>? _staff, _invites;
+  List<Map<String, dynamic>>? _staff, _invites, _pending;
   String? _error;
   String? _store;
 
@@ -139,7 +151,10 @@ class _StaffPanelState extends State<StaffPanel> {
     setState(() {
       _error = r.map((x) => x.error).firstWhere((e) => e != null, orElse: () => null);
       if (r[0].ok) _stats = r[0].data;
-      if (r[1].ok) _staff = r[1].list();
+      if (r[1].ok) {
+        _staff = r[1].list();
+        _pending = r[1].list('pending');
+      }
       if (r[2].ok) _invites = r[2].list();
     });
   }
@@ -213,6 +228,17 @@ class _StaffPanelState extends State<StaffPanel> {
     await _do(Account.I.call('POST', '/staff', {'id': id, 'role': 'mod', 'perms': ['ask']}), done: 'أُضيف مشرفًا');
   }
 
+  /// Adds the sheikh or a supervisor by his e-mail: he takes his place the moment he signs in with it.
+  Future<void> _addByMail(String role) async {
+    final n = await askText(context, role == 'sheikh' ? 'إضافة الشيخ ببريده' : 'إضافة مشرف ببريده', hint: 'name@example.com', type: TextInputType.emailAddress);
+    final mail = (n ?? '').trim();
+    if (mail.isEmpty || !mounted) return;
+    final r = await Account.I.call('POST', '/staff', {'email': mail, 'role': role, 'perms': ['ask']});
+    if (!mounted) return;
+    toast(context, r.ok ? (r.data!['pending'] == true ? 'أُضيف. يأخذ صفته حين يسجّل الدخول بهذا البريد.' : 'أُضيف') : r.error!, bad: !r.ok);
+    _load();
+  }
+
   Future<void> _person(Map<String, dynamic> p) async {
     final a = Account.I;
     final role = '${p['role']}';
@@ -253,6 +279,21 @@ class _StaffPanelState extends State<StaffPanel> {
           final mods = staff.where((p) => p['role'] == 'mod').toList();
           final waiting = (_invites ?? const []).where((i) => i['used_by'] == null).toList();
           final used = (_invites ?? const []).where((i) => i['used_by'] != null).toList();
+          final pending = _pending ?? const [];
+          Widget waits(Map<String, dynamic> g) => GroupTile(
+                icon: CupertinoIcons.envelope,
+                title: '${g['email']}',
+                subtitle: 'ينتظر أن يسجّل الدخول ببريده',
+                trailing: IconButton(
+                  icon: const Icon(CupertinoIcons.trash, size: 19, color: kRed),
+                  tooltip: 'حذف',
+                  onPressed: () async {
+                    if (await confirm(context, 'حذف ${g['email']}', 'لا يأخذ هذه الصفة إن سجّل الدخول بعد الحذف.', yes: 'حذف', danger: true)) {
+                      await _do(a.call('DELETE', '/grant?email=${Uri.encodeQueryComponent('${g['email']}')}'), done: 'حُذف');
+                    }
+                  },
+                ),
+              );
           Widget person(Map<String, dynamic> p) {
             final perms = [for (final x in (p['perms'] as List? ?? const [])) '$x'];
             final name = '${p['name']}'.isEmpty ? 'بلا اسم' : '${p['name']}';
@@ -269,7 +310,7 @@ class _StaffPanelState extends State<StaffPanel> {
                       Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                       Text(
                           [
-                            'رقم ${p['id']}',
+                            if (p['email'] != null) '${p['email']}' else 'رقم ${p['id']}',
                             if (p['role'] == 'mod') perms.contains('ask') ? 'يجيب عن الأسئلة' : 'لا يجيب عن الأسئلة',
                             if (p['seen'] != null) 'آخر دخول ${whenOf((p['seen'] as num).toInt())}',
                           ].join(' · '),
@@ -344,10 +385,14 @@ class _StaffPanelState extends State<StaffPanel> {
                       if (dev)
                         GroupCard(title: 'الشيخ', children: [
                           for (final p in sheikhs) person(p),
+                          for (final g in pending.where((g) => g['role'] == 'sheikh')) waits(g),
+                          GroupTile(icon: CupertinoIcons.envelope_fill, title: 'إضافة الشيخ ببريده', subtitle: 'يسجّل الدخول ببريده فيصير حسابه حساب الشيخ', onTap: () => _addByMail('sheikh')),
                           GroupTile(icon: CupertinoIcons.link, title: 'رابط دعوة للشيخ', subtitle: 'لشخص واحد: يفتحه الشيخ فيصير حسابه حساب الشيخ', onTap: () => _invite('sheikh')),
                         ]),
                       GroupCard(title: 'المشرفون', children: [
                         for (final p in mods) person(p),
+                        for (final g in pending.where((g) => g['role'] == 'mod')) waits(g),
+                        GroupTile(icon: CupertinoIcons.envelope_fill, title: 'إضافة مشرف ببريده', subtitle: 'يسجّل الدخول ببريده فيصير مشرفًا', onTap: () => _addByMail('mod')),
                         GroupTile(icon: CupertinoIcons.link, title: 'رابط دعوة لمشرف', subtitle: 'لشخص واحد', onTap: () => _invite('mod')),
                         GroupTile(icon: CupertinoIcons.number, title: 'إضافة مشرف برقم حسابه', subtitle: 'الرقم يظهر له في «حسابي»', onTap: _addByNumber),
                       ]),
@@ -410,7 +455,7 @@ class _StaffPanelState extends State<StaffPanel> {
                       if (dev)
                         GroupCard(title: 'الخدمة', children: [
                           GroupTile(icon: CupertinoIcons.tray_full_fill, title: 'مخزن الكتب', subtitle: _store ?? 'اضغط للفحص', onTap: _checkStore),
-                          GroupTile(icon: CupertinoIcons.person_crop_circle_badge_checkmark, title: 'حسابك', subtitle: 'رقم ${a.id} · المطوّر'),
+                          GroupTile(icon: CupertinoIcons.person_crop_circle_badge_checkmark, title: 'حسابك', subtitle: '${a.email ?? 'رقم ${a.id}'} · المطوّر'),
                         ]),
                     ],
                   ),

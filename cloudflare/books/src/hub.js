@@ -1,10 +1,18 @@
-// The people of the app and «اسأل الشيخ»: accounts kept by a key on the phone (no e-mail, no password),
-// the developer, the sheikh and his supervisors, invitations, and the questions with their answers.
+// The people of the app and «اسأل الشيخ»: accounts kept by a key on the phone, to which a reader may tie his
+// e-mail (proved by Firebase sign-in, so the same account opens on another phone); the developer, the sheikh
+// and his supervisors, invitations, and the questions with their answers.
 // All of it lives in one small database inside this Durable Object.
 import { DurableObject } from 'cloudflare:workers';
 
 // the developer's own code opens his panel; only its fingerprint is written here
 const DEV_HASH = 'c5433c35723fa88fce6a4e1e35a08226eb14e16b485006492e9510747e25e029';
+// the developer's e-mail: whoever proves it is his own is the developer; only its fingerprint is written here
+const DEV_MAIL_HASH = 'c4803431520062db14e0a60740a5ad9f6e8eace849fffe61ba7ce2536b31ddbe';
+const RANK = { '': 0, mod: 1, sheikh: 2, dev: 3 };
+const mailOf = (s) => {
+  const e = String(s ?? '').trim().toLowerCase();
+  return e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : '';
+};
 const DAY = 86400000;
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...CORS } });
 export const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, x-key', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' };
@@ -30,7 +38,16 @@ export class Hub extends DurableObject {
       CREATE INDEX IF NOT EXISTS q_open ON q(ans_at, id);
       CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS rate(k TEXT PRIMARY KEY, n INTEGER NOT NULL, day INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS keys(kh TEXT PRIMARY KEY, id INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS grants(email TEXT PRIMARY KEY, role TEXT NOT NULL, perms TEXT NOT NULL DEFAULT '', by INTEGER NOT NULL, at INTEGER NOT NULL);
     `);
+    // the e-mail came after the first accounts
+    try {
+      this.sql.exec('ALTER TABLE acct ADD COLUMN email TEXT');
+    } catch {
+      // it is there already
+    }
+    this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS acct_email ON acct(email) WHERE email IS NOT NULL');
   }
 
   one(q, ...a) {
@@ -60,7 +77,7 @@ export class Hub extends DurableObject {
     return { ask: !!this.get('ask', false), tone: this.get('tone', null) };
   }
   face(a) {
-    return { id: a.id, name: a.name, role: a.role, perms: a.perms ? a.perms.split(',') : [], blocked: !!a.blocked };
+    return { id: a.id, name: a.name, role: a.role, perms: a.perms ? a.perms.split(',') : [], blocked: !!a.blocked, email: a.email || null };
   }
   canAnswer(a) {
     return a.role === 'sheikh' || (a.role === 'mod' && a.perms.split(',').includes('ask'));
@@ -117,9 +134,69 @@ export class Hub extends DurableObject {
 
     // everything below is for an account
     const key = req.headers.get('x-key') || '';
-    const me = key.length === 64 ? this.one('SELECT * FROM acct WHERE kh=?', await sha(key)) : null;
+    const kh = key.length === 64 ? await sha(key) : '';
+    // a phone opens the account it made, or the account its owner signed in to with his e-mail
+    const me = kh ? this.one('SELECT * FROM acct WHERE kh=?', kh) || this.one('SELECT a.* FROM keys k JOIN acct a ON a.id=k.id WHERE k.kh=?', kh) : null;
     if (!me) return no('الحساب غير معروف.', 401);
     const dev = me.role === 'dev', sheikh = me.role === 'sheikh', boss = dev || sheikh;
+
+    // the e-mail: the phone sends the token Firebase gave it, and Google says whose it is
+    if (p === '/mail' && m === 'POST') {
+      if (!this.allow('mail:' + me.id, 40)) return no('محاولات كثيرة اليوم. حاول غدًا.', 429);
+      const fbKey = this.env.FB_KEY || '';
+      if (!fbKey) return no('الدخول بالبريد لم يُفعَّل في الخدمة بعد.', 503);
+      let u = null;
+      try {
+        const r = await fetch(`${this.env.IDT || 'https://identitytoolkit.googleapis.com'}/v1/accounts:lookup?key=${fbKey}`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: String(body.idToken || '').slice(0, 4000) }) });
+        const d = await r.json();
+        if (r.ok && d.users && d.users.length) u = d.users[0];
+      } catch {
+        return no('تعذّر التحقق من البريد الآن. حاول بعد قليل.', 502);
+      }
+      const email = mailOf(u && u.email);
+      if (!email) return no('انتهت جلسة الدخول. سجّل الدخول من جديد.', 400);
+      if (!u.emailVerified) return json({ verified: false, email });
+      if (me.email && me.email !== email) return no('هذا الجوال داخل ببريد آخر. سجّل الخروج أولًا.', 409);
+      let t = me;
+      const other = this.one('SELECT * FROM acct WHERE email=?', email);
+      if (other && other.id !== me.id) {
+        // the owner of this e-mail has an account already: this phone joins it, and brings what it had
+        this.sql.exec('UPDATE q SET by=? WHERE by=?', other.id, me.id);
+        this.sql.exec('UPDATE invite SET by=? WHERE by=?', other.id, me.id);
+        this.sql.exec('UPDATE invite SET used_by=? WHERE used_by=?', other.id, me.id);
+        if (RANK[me.role] > RANK[other.role]) this.sql.exec('UPDATE acct SET role=?, perms=? WHERE id=?', me.role, me.perms, other.id);
+        if (!other.name && me.name) this.sql.exec('UPDATE acct SET name=? WHERE id=?', me.name, other.id);
+        this.sql.exec('DELETE FROM keys WHERE id=?', me.id);
+        this.sql.exec('DELETE FROM acct WHERE id=?', me.id);
+        this.sql.exec('INSERT INTO keys(kh,id) VALUES(?,?) ON CONFLICT(kh) DO UPDATE SET id=excluded.id', kh, other.id);
+        t = this.one('SELECT * FROM acct WHERE id=?', other.id);
+      } else if (!me.email) {
+        this.sql.exec('UPDATE acct SET email=? WHERE id=?', email, me.id);
+        t = { ...me, email };
+      }
+      if ((await sha(email)) === DEV_MAIL_HASH) {
+        if (t.role !== 'dev') this.sql.exec("UPDATE acct SET role='dev', perms='' WHERE id=?", t.id);
+        t = { ...t, role: 'dev', perms: '' };
+      } else {
+        const g = this.one('SELECT * FROM grants WHERE email=?', email);
+        if (g) {
+          if (RANK[g.role] > RANK[t.role]) {
+            this.sql.exec('UPDATE acct SET role=?, perms=?, blocked=0 WHERE id=?', g.role, g.perms, t.id);
+            t = { ...t, role: g.role, perms: g.perms, blocked: 0 };
+          }
+          this.sql.exec('DELETE FROM grants WHERE email=?', email);
+        }
+      }
+      return json({ verified: true, me: this.face(t), config: this.config(), counts: this.counts(t) });
+    }
+    if (p === '/mail/out' && m === 'POST') {
+      // this phone leaves the account; the account stays, and opens again by signing in
+      if (me.kh === kh) {
+        if (me.email) this.sql.exec('UPDATE acct SET kh=? WHERE id=?', 'left:' + rand(16), me.id);
+      } else this.sql.exec('DELETE FROM keys WHERE kh=?', kh);
+      return json({ ok: true, left: !!me.email });
+    }
 
     if (p === '/me' && m === 'GET') {
       this.sql.exec('UPDATE acct SET seen=? WHERE id=?', now, me.id);
@@ -134,6 +211,7 @@ export class Hub extends DurableObject {
     if (p === '/me' && m === 'DELETE') {
       this.sql.exec('DELETE FROM q WHERE by=?', me.id);
       this.sql.exec('DELETE FROM invite WHERE by=? AND used_by IS NULL', me.id);
+      this.sql.exec('DELETE FROM keys WHERE id=?', me.id);
       this.sql.exec('DELETE FROM acct WHERE id=?', me.id);
       return json({ ok: true });
     }
@@ -223,13 +301,43 @@ export class Hub extends DurableObject {
       });
     }
     if (p === '/staff' && m === 'GET') {
-      return json({ list: this.all("SELECT id, name, role, perms, seen FROM acct WHERE role<>'' ORDER BY CASE role WHEN 'dev' THEN 0 WHEN 'sheikh' THEN 1 ELSE 2 END, id").map((a) => ({ ...this.face(a), seen: a.seen })) });
+      return json({
+        list: this.all("SELECT id, name, role, perms, seen, email FROM acct WHERE role<>'' ORDER BY CASE role WHEN 'dev' THEN 0 WHEN 'sheikh' THEN 1 ELSE 2 END, id").map((a) => ({ ...this.face(a), seen: a.seen })),
+        // those added by an e-mail that has not signed in yet
+        pending: this.all(`SELECT email, role, perms, at FROM grants ${dev ? '' : "WHERE role='mod'"} ORDER BY at DESC LIMIT 100`).map((g) => ({ ...g, perms: g.perms ? g.perms.split(',') : [] })),
+      });
+    }
+    if (p === '/grant' && m === 'DELETE') {
+      const email = mailOf(url.searchParams.get('email'));
+      this.sql.exec(`DELETE FROM grants WHERE email=? ${dev ? '' : "AND role='mod'"}`, email);
+      return json({ ok: true });
     }
     if (p === '/staff' && m === 'POST') {
       const role = body.role === 'sheikh' ? 'sheikh' : body.role === 'mod' ? 'mod' : '';
       const perms = (Array.isArray(body.perms) ? body.perms : []).filter((x) => PERMS.includes(x)).join(',');
-      const t = this.one('SELECT * FROM acct WHERE id=?', parseInt(body.id) || 0);
-      if (!t) return no('لا يوجد حساب بهذا الرقم. الرقم يظهر لصاحبه في «حسابي».', 404);
+      let t;
+      if (body.email != null) {
+        const email = mailOf(body.email);
+        if (!email) return no('اكتب البريد كاملًا وصحيحًا.');
+        if ((await sha(email)) === DEV_MAIL_HASH) return no('هذا بريد المطوّر، وحسابه لا يُغيَّر من هنا.');
+        if (role === 'sheikh' && !dev) return no('إضافة الشيخ وإزالته للمطوّر.', 403);
+        t = this.one('SELECT * FROM acct WHERE email=?', email);
+        if (!t) {
+          // he has not signed in yet: the place waits for him, and he takes it the moment he signs in
+          const g = this.one('SELECT role FROM grants WHERE email=?', email);
+          if (g && g.role === 'sheikh' && !dev) return no('إضافة الشيخ وإزالته للمطوّر.', 403);
+          if (!role) this.sql.exec('DELETE FROM grants WHERE email=?', email);
+          else {
+            if (this.one('SELECT COUNT(*) n FROM grants').n >= 200) return no('المنتظرون كثيرون. احذف بعضهم أولًا.');
+            this.sql.exec('INSERT INTO grants(email,role,perms,by,at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET role=excluded.role, perms=excluded.perms, by=excluded.by, at=excluded.at',
+              email, role, role === 'mod' ? perms : '', me.id, now);
+          }
+          return json({ ok: true, pending: !!role });
+        }
+      } else {
+        t = this.one('SELECT * FROM acct WHERE id=?', parseInt(body.id) || 0);
+        if (!t) return no('لا يوجد حساب بهذا الرقم. الرقم يظهر لصاحبه في «حسابي».', 404);
+      }
       if (t.role === 'dev') return no('حساب المطوّر لا يُغيَّر من هنا.');
       if (!dev && (role === 'sheikh' || t.role === 'sheikh')) return no('إضافة الشيخ وإزالته للمطوّر.', 403);
       this.sql.exec('UPDATE acct SET role=?, perms=?, blocked=0 WHERE id=?', role, role === 'mod' ? perms : '', t.id);
