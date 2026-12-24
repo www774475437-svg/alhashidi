@@ -71,6 +71,11 @@ if aab and os.path.exists(aab):
         if ok(r, f'release {vc} on {track} as {status}', False) is not None:
             break
 r = s.post(f'{E}:commit')
+if r.status_code >= 300 and 'draft app' in r.text and aab and os.path.exists(aab):
+    # a new app that Google has not reviewed yet takes draft releases only
+    ok(s.put(f'{E}/tracks/{track}', json={'track': track, 'releases': [{'versionCodes': [str(vc)], 'status': 'draft',
+       'releaseNotes': [{'language': 'ar', 'text': rd('play_notes.txt')}]}]}), f'release {vc} on {track} as draft', False)
+    r = s.post(f'{E}:commit')
 if r.status_code >= 300 and 'changesNotSentForReview' in r.text:
     r = s.post(f'{E}:commit?changesNotSentForReview=true')
 ok(r, 'commit', False)
