@@ -11,6 +11,7 @@ class Store extends ChangeNotifier {
 
   int themeMode = 0; // 0 as the phone, 1 light, 2 dark
   int tone = 3; // the brown of the family of apps
+  bool toneSet = false; // whether he chose a colour himself
   int readMode = 0; // 0 the scanned page, 1 the text of the page, 2 one running text
   double fontSize = 21;
 
@@ -25,6 +26,7 @@ class Store extends ChangeNotifier {
     _p = await SharedPreferences.getInstance();
     themeMode = _p.getInt('theme') ?? 0;
     tone = _p.getInt('tone') ?? 3;
+    toneSet = _p.containsKey('tone');
     readMode = _p.getInt('read_mode') ?? 0;
     fontSize = _p.getDouble('font') ?? 21;
     favBooks.addAll(_p.getStringList('fav_books') ?? const []);
@@ -46,6 +48,7 @@ class Store extends ChangeNotifier {
 
   void setTone(int t) {
     tone = t;
+    toneSet = true;
     _p.setInt('tone', t);
     notifyListeners();
   }

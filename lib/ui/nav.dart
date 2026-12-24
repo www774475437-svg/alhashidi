@@ -28,7 +28,9 @@ class NavBar extends StatefulWidget {
     (CupertinoIcons.bookmark_fill, 'محفوظاتي'),
     (CupertinoIcons.ellipsis_circle_fill, 'المزيد'),
   ];
-  static final List<(IconData, String)> items = kAsk ? _all : [_all[0], _all[1], _all[3], _all[4]];
+  /// The places shown now, each with the number of its page.
+  static List<int> get shown => uiAsk ? const [0, 1, 2, 3, 4] : const [0, 1, 3, 4];
+  static List<(IconData, String)> get items => [for (final i in shown) _all[i]];
 
   @override
   State<NavBar> createState() => _NavBarState();

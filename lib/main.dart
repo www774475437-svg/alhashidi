@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/content.dart';
+import 'services/account.dart';
 import 'services/shelf.dart';
 import 'services/store.dart';
 import 'ui/ask.dart';
@@ -18,6 +19,7 @@ import 'ui/posts.dart';
 import 'ui/reader.dart';
 import 'ui/saved.dart';
 import 'ui/search.dart';
+import 'ui/staff.dart';
 import 'ui/tarjama_page.dart';
 
 /// On the website a page can be opened straight from its address (?tab=1&open=reader&mode=1&p=10),
@@ -27,19 +29,26 @@ final Map<String, String> _ask = kIsWeb ? Uri.base.queryParameters : const {};
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Store.I.load();
-  uiTone = Store.I.tone.clamp(0, kTones.length - 1);
+  await Account.I.load();
+  _look();
   await Content.I.load();
   await Shelf.I.load();
   runApp(const HashidiApp());
+}
+
+/// The colour is the reader's own choice; until he chooses, the one the sheikh set for everyone, or the brown.
+void _look() {
+  uiTone = (Store.I.toneSet ? Store.I.tone : (Account.I.defTone ?? Store.I.tone)).clamp(0, kTones.length - 1);
+  uiAsk = Account.I.askShown;
 }
 
 class HashidiApp extends StatelessWidget {
   const HashidiApp({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Store.I,
+        listenable: Listenable.merge([Store.I, Account.I]),
         builder: (context, _) {
-          uiTone = Store.I.tone.clamp(0, kTones.length - 1);
+          _look();
           final m = _ask['theme'] == 'dark' ? 2 : Store.I.themeMode;
           return MaterialApp(
             title: kAppName,
@@ -86,7 +95,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   final _nav = GlobalKey<NavigatorState>();
   final _tabs = GlobalKey<_TabsState>();
-  int _i = (int.tryParse(_ask['tab'] ?? '') ?? 0).clamp(0, NavBar.items.length - 1);
+  int _i = (int.tryParse(_ask['tab'] ?? '') ?? 0).clamp(0, 4);
   bool _small = false;
   bool _bar = true;
 
@@ -107,6 +116,8 @@ class _ShellState extends State<Shell> {
           'posts' => PostsPage(first: int.tryParse(_ask['n'] ?? '') ?? 0),
           'post' => lib.articles.isEmpty ? null : PostPage(lib.articles[(int.tryParse(_ask['n'] ?? '') ?? 0).clamp(0, lib.articles.length - 1)]),
           'search' => const SearchPage(),
+          'account' => const AccountPage(),
+          'staff' => const StaffPanel(),
           _ => null,
         };
         if (page != null) _nav.currentState?.push(MaterialPageRoute(settings: RouteSettings(name: open == 'reader' ? 'reader' : null), builder: (_) => page));
@@ -143,7 +154,12 @@ class _ShellState extends State<Shell> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) {
+    if (!NavBar.shown.contains(_i)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _show(0) : null);
+    return _frame(context);
+  }
+
+  Widget _frame(BuildContext context) => PopScope(
         canPop: false,
         onPopInvokedWithResult: (did, _) {
           if (did) return;
@@ -168,10 +184,10 @@ class _ShellState extends State<Shell> {
               ? null
               : SafeArea(
                   child: NavBar(
-                    selected: _i,
+                    selected: NavBar.shown.contains(_i) ? NavBar.shown.indexOf(_i) : 0,
                     collapsed: _small,
                     onExpand: () => setState(() => _small = false),
-                    onTap: _show,
+                    onTap: (v) => _show(NavBar.shown[v]),
                     onAdd: () => _nav.currentState?.push(MaterialPageRoute(builder: (_) => const SearchPage())),
                   ),
                 ),
@@ -210,7 +226,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
   }
 
   void toTop(int i) {
-    final c = _scroll[kAsk || i < 2 ? i : i + 1];
+    final c = _scroll[i];
     if (c.hasClients) c.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
   }
 
@@ -230,7 +246,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
           child: IndexedStack(index: _i, children: [
             HomeTab(onLibrary: () => widget.go(1), onAsk: () => widget.go(2), controller: _scroll[0]),
             LibraryTab(controller: _scroll[1]),
-            if (kAsk) AskTab(controller: _scroll[2]),
+            AskTab(controller: _scroll[2]),
             SavedTab(controller: _scroll[3]),
             MoreTab(controller: _scroll[4]),
           ]),

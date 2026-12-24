@@ -1,0 +1,40 @@
+// The few pages a browser opens: the app's own page, its privacy page, and the page of an invitation.
+const APP = 'الشيخ فيصل الحاشدي';
+const shell = (title, body) => new Response(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title><style>
+body{margin:0;font-family:-apple-system,"Segoe UI",Tahoma,sans-serif;background:#f6f1e8;color:#2a1d12;line-height:1.9}
+main{max-width:620px;margin:0 auto;padding:28px 20px 60px}h1{font-size:26px;margin:8px 0 4px;color:#7c3f30}h2{font-size:18px;margin:22px 0 4px}
+.card{background:#fff;border-radius:22px;padding:18px 20px;margin:14px 0;box-shadow:0 2px 14px rgba(60,30,10,.07)}
+.code{direction:ltr;font:600 20px ui-monospace,Menlo,monospace;background:#f3ebdd;border-radius:14px;padding:12px;text-align:center;word-break:break-all;user-select:all}
+button{font:inherit;font-weight:700;border:0;border-radius:26px;padding:12px 22px;color:#fff;background:linear-gradient(225deg,#8b5a27,#7c3f30);width:100%;margin-top:12px}
+small{color:#8a7a68}ol{padding-inline-start:22px;margin:6px 0}@media(prefers-color-scheme:dark){body{background:#000;color:#f2ece2}.card{background:#1c1c1e}.code{background:#2a2622}h1{color:#e2a692}}
+</style></head><body><main>${body}</main></body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+
+export const homePage = () => shell(APP, `<h1>${APP}</h1><p>كتب الشيخ فيصل بن عبده قائد الحاشدي، وترجمته، ودرره ومقالاته، في تطبيق واحد.</p>
+<div class="card"><h2>في التطبيق</h2><ol><li>كتب الشيخ بأغلفتها، تُقرأ داخل التطبيق وبلا إنترنت بعد تنزيلها.</li><li>ترجمة الشيخ مصوّرة ومكتوبة.</li><li>درر الشيخ ومنتقياته ومقالاته.</li><li>«اسأل الشيخ».</li></ol></div>
+<p><a href="/privacy">سياسة الخصوصية</a> · <a href="https://t.me/alhsaar4">تواصل مع المطوّر</a></p>`);
+
+export const privacyPage = () => shell('سياسة الخصوصية - ' + APP, `<h1>سياسة الخصوصية</h1><small>تطبيق «${APP}»</small>
+<div class="card"><h2>القراءة بلا حساب</h2><p>تصفح الكتب والترجمة والدرر والمقالات لا يحتاج حسابًا، ولا يُجمع فيه شيء عنك. محفوظاتك وعلاماتك وموضع توقفك واختيارك للمظهر تبقى في جوالك.</p></div>
+<div class="card"><h2>«اسأل الشيخ»</h2><p>إذا أرسلت سؤالًا يُنشأ لك حساب في التطبيق: رقم حساب، ومفتاح يبقى في جوالك، والاسم الذي تكتبه إن كتبت اسمًا. لا نطلب بريدًا ولا رقم هاتف ولا كلمة مرور.</p>
+<p>يُحفظ نص سؤالك وجوابه في خادم التطبيق. لا يقرأ الأسئلة إلا الشيخ ومن يأذن له من مشرفيه.</p></div>
+<div class="card"><h2>حذف حسابك</h2><p>من «المزيد» ثم «حسابي» ثم «حذف الحساب»: يُحذف حسابك وأسئلتك وأجوبتها من الخادم نهائيًا.</p></div>
+<div class="card"><h2>ما لا نفعله</h2><p>لا إعلانات، ولا تتبّع، ولا بيع للمعلومات، ولا مشاركة لها مع أحد.</p></div>
+<div class="card"><h2>الشبكة</h2><p>تُستعمل الشبكة لإحضار الكتاب الذي تفتحه إلى جوالك، ولإرسال الأسئلة واستقبال أجوبتها.</p></div>
+<p>لأي سؤال عن الخصوصية: <a href="https://t.me/alhsaar4">تواصل مع المطوّر</a>.</p>
+<hr><div dir="ltr" style="text-align:left"><h2>Privacy Policy (English summary)</h2><p>Reading books, the biography and articles needs no account and collects nothing. If you send a question through “Ask the Sheikh”, the app creates an anonymous account (an account number and a key stored on your device, plus a display name if you type one) and stores your question and its answer on our server. We ask for no e-mail, phone number or password. Questions are read only by the sheikh and the helpers he allows. You can delete your account and all your questions at any time from More → My account → Delete account. No ads, no tracking, no data sharing.</p></div>`);
+
+export async function invitePage(code, env, req) {
+  code = code.replace(/[^0-9a-zA-Z-]/g, '').slice(0, 80);
+  let info = null;
+  try {
+    const r = await env.HUB.get(env.HUB.idFromName('main')).fetch(new Request(new URL('/api/invite?code=' + code, req.url)));
+    if (r.ok) info = await r.json();
+  } catch {}
+  if (!info) return shell('دعوة - ' + APP, `<h1>دعوة غير موجودة</h1><p>هذا الرابط غير صحيح، أو حُذفت دعوته. اطلب رابطًا جديدًا ممن أرسله إليك.</p>`);
+  const who = info.role === 'sheikh' ? 'دعوة الشيخ' : info.role === 'dev' ? 'رمز المطوّر' : 'دعوة مشرف';
+  if (info.used) return shell(who + ' - ' + APP, `<h1>${who}</h1><p>هذه الدعوة استُعملت من قبل، وكل دعوة لشخص واحد. اطلب دعوة جديدة ممن أرسلها إليك.</p>`);
+  return shell(who + ' - ' + APP, `<h1>${who}</h1><p>تطبيق «${APP}»</p>
+<div class="card"><h2>رمز الدعوة</h2><div class="code" id="c">${code}</div><button onclick="navigator.clipboard.writeText(document.getElementById('c').textContent).then(()=>{this.textContent='نُسخ الرمز'})">انسخ الرمز</button></div>
+<div class="card"><h2>كيف تنضم</h2><ol><li>انسخ الرمز من هنا.</li><li>افتح التطبيق، ثم «المزيد»، ثم «حسابي».</li><li>اضغط «لديّ رمز دعوة» والصق الرمز.</li></ol><small>الدعوة لشخص واحد، وتنتهي بعد استعمالها.</small></div>`);
+}

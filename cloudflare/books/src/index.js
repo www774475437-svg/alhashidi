@@ -1,14 +1,27 @@
 // Keeps the sheikh's books in R2 and hands them to the app.
 //   GET /b/<id>.pdf   the book (whole or a part of it)
 //   GET /status       which books are in the store
+//   /api/…           the accounts, the invitations and «اسأل الشيخ» (src/hub.js)
+//   /j/<code>        the page of an invitation;  /privacy  the privacy page
 //   PUT /b/<id>.pdf   accepts only the exact file listed in books.json (size and SHA-256), so no key is needed
 import books from './books.json';
+import { CORS } from './hub.js';
+import { invitePage, privacyPage, homePage } from './pages.js';
+
+export { Hub } from './hub.js';
 
 const text = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 
 export default {
   async fetch(req, env) {
     const { pathname } = new URL(req.url);
+    if (pathname.startsWith('/api/')) {
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+      return env.HUB.get(env.HUB.idFromName('main')).fetch(req);
+    }
+    if (req.method === 'GET' && pathname === '/') return homePage();
+    if (req.method === 'GET' && pathname === '/privacy') return privacyPage();
+    if (req.method === 'GET' && pathname.startsWith('/j/')) return invitePage(pathname.slice(3), env, req);
     if (pathname === '/status' && req.method === 'GET') {
       const have = {};
       let cursor;

@@ -56,8 +56,8 @@ Color tone2Of(BuildContext c) => isDark(c) ? kTones2[uiTone].$2 : kTones2[uiTone
 LinearGradient toneGrad(BuildContext c, {AlignmentGeometry begin = Alignment.topRight, AlignmentGeometry end = Alignment.bottomLeft, double alpha = 1}) =>
     LinearGradient(begin: begin, end: end, colors: [toneOf(c).withValues(alpha: alpha), tone2Of(c).withValues(alpha: alpha)]);
 
-/// «اسأل الشيخ» opens with the accounts of the app; until they are joined its place is not shown.
-const bool kAsk = bool.fromEnvironment('ASK');
+/// Whether «اسأل الشيخ» has a place in the bar: when it takes questions, and always for those who run it.
+bool uiAsk = false;
 
 /// Words or a sign painted with the graded tone.
 class ToneShade extends StatelessWidget {

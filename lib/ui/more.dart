@@ -4,24 +4,56 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../data/content.dart';
+import '../services/account.dart';
 import '../services/store.dart';
 import 'kit.dart';
 import 'parts.dart';
 import 'posts.dart';
+import 'staff.dart';
 import 'tarjama_page.dart';
 
 const kBuild = String.fromEnvironment('BUILD', defaultValue: '1');
 const kVersion = '1.3';
 const kTelegram = 'https://t.me/alhsaar4';
 
-class MoreTab extends StatelessWidget {
+class MoreTab extends StatefulWidget {
   final ScrollController controller;
   const MoreTab({super.key, required this.controller});
+  @override
+  State<MoreTab> createState() => _MoreTabState();
+}
+
+class _MoreTabState extends State<MoreTab> {
+  int _taps = 0;
+  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Fifteen touches on the version open «خانة المطوّر», for the developer's account alone.
+  Future<void> _versionTap() async {
+    final now = DateTime.now();
+    if (now.difference(_last).inSeconds > 3) _taps = 0;
+    _last = now;
+    if (++_taps < 15) return;
+    _taps = 0;
+    HapticFeedback.mediumImpact();
+    if (!Account.I.isDev) {
+      final c = await askText(context, 'رمز المطوّر', hint: 'الصق رمز المطوّر هنا');
+      if (c == null || c.isEmpty || !mounted) return;
+      final e = await Account.I.join(c);
+      if (!mounted) return;
+      if (e != null || !Account.I.isDev) {
+        toast(context, e ?? 'هذه الخانة لحساب المطوّر فقط.', bad: true);
+        return;
+      }
+    }
+    push(context, const StaffPanel());
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([Store.I, Content.I]),
+        listenable: Listenable.merge([Store.I, Content.I, Account.I]),
         builder: (context, _) {
+          final controller = widget.controller;
+          final acct = Account.I;
           final s = Store.I;
           final lib = Content.I;
           final top = MediaQuery.of(context).padding.top;
@@ -36,6 +68,15 @@ class MoreTab extends StatelessWidget {
                 GroupTile(icon: CupertinoIcons.quote_bubble_fill, title: 'درر الشيخ ومنتقياته', subtitle: '${lib.pearls.length} درّة وفائدة', onTap: () => push(context, const PostsPage(first: 0))),
                 GroupTile(icon: CupertinoIcons.doc_text_fill, title: 'المقالات', subtitle: '${lib.articles.length} مقالًا', onTap: () => push(context, const PostsPage(first: 2))),
               ]),
+              GroupCard(title: 'الحساب', children: [
+                GroupTile(
+                  icon: CupertinoIcons.person_crop_circle_fill,
+                  title: 'حسابي',
+                  subtitle: acct.has ? '${acct.name.isEmpty ? 'بلا اسم' : acct.name} · رقم ${acct.id}${acct.isStaff ? ' · ${acct.roleName}' : ''}' : 'رقم حسابك، واسمك، ورمز الدعوة',
+                  onTap: () => push(context, const AccountPage()),
+                ),
+                if (acct.isSheikh) GroupTile(icon: CupertinoIcons.slider_horizontal_3, title: 'لوحة الشيخ', subtitle: 'المشرفون، والدعوات، واستقبال الأسئلة', onTap: () => push(context, const StaffPanel())),
+              ]),
               GroupCard(title: 'المظهر', children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
@@ -46,7 +87,7 @@ class MoreTab extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       const Expanded(child: Text('لون التطبيق', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16.5))),
-                      Text(kTones[s.tone.clamp(0, kTones.length - 1)].$1, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: mutedOf(context))),
+                      Text(kTones[uiTone].$1, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: mutedOf(context))),
                     ]),
                     const SizedBox(height: 12),
                     Wrap(spacing: 12, runSpacing: 12, children: [
@@ -71,9 +112,9 @@ class MoreTab extends StatelessWidget {
                                       end: Alignment.bottomLeft,
                                       colors: isDark(context) ? [kTones[i].$3, kTones2[i].$2] : [kTones[i].$2, kTones2[i].$1]),
                                   shape: BoxShape.circle,
-                                  border: Border.all(color: s.tone == i ? inkOf(context) : Colors.transparent, width: 2.2),
+                                  border: Border.all(color: uiTone == i ? inkOf(context) : Colors.transparent, width: 2.2),
                                 ),
-                                child: s.tone == i ? Icon(CupertinoIcons.checkmark_alt, size: 16, color: isDark(context) ? Colors.black : Colors.white) : null,
+                                child: uiTone == i ? Icon(CupertinoIcons.checkmark_alt, size: 16, color: isDark(context) ? Colors.black : Colors.white) : null,
                               ),
                             ),
                           ),
@@ -106,7 +147,16 @@ class MoreTab extends StatelessWidget {
               Center(child: Text('المطوّر', style: TextStyle(fontSize: 12.5, color: mutedOf(context)))),
               Center(child: Text('أبو عبد الرحمن الأثري', style: TextStyle(fontFamily: 'Ruqaa', fontSize: 22, color: inkOf(context), height: 1.7))),
               const SizedBox(height: 4),
-              Center(child: Text('$kAppName $kVersion ($kBuild) · ${booksOf(lib.books.length)}', style: TextStyle(fontSize: 12.5, color: mutedOf(context)))),
+              Center(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _versionTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                    child: Text('$kAppName $kVersion ($kBuild) · ${booksOf(lib.books.length)}', style: TextStyle(fontSize: 12.5, color: mutedOf(context))),
+                  ),
+                ),
+              ),
             ],
           );
         },
@@ -120,9 +170,12 @@ const kSources = [
 ];
 
 const kPrivacy = [
-  ('ما الذي يجمعه التطبيق؟', 'لا يجمع التطبيق أي معلومات عنك، ولا يطلب حسابًا لتصفح الكتب والترجمة والدرر والمقالات.'),
+  ('القراءة بلا حساب', 'تصفح الكتب والترجمة والدرر والمقالات لا يحتاج حسابًا، ولا يُجمع فيه شيء عنك.'),
   ('ما الذي يُحفظ في جوالك؟', 'محفوظاتك وعلاماتك وموضع توقفك في القراءة واختيارك للمظهر، وكلها تبقى في جوالك ولا تُرسل إلى أي مكان.'),
-  ('الشبكة', 'محتوى التطبيق يأتي معه ويعمل بلا شبكة. تُستعمل الشبكة مرة واحدة لإحضار الكتاب الذي تفتحه إلى جهازك، ثم يُقرأ بلا شبكة.'),
+  ('«اسأل الشيخ»', 'إذا أرسلت سؤالًا يُنشأ لك حساب: رقم حساب، ومفتاح يبقى في جوالك، والاسم الذي تكتبه إن كتبت اسمًا. لا بريد ولا رقم هاتف ولا كلمة مرور. يُحفظ نص سؤالك وجوابه في خادم التطبيق، ولا يقرؤه إلا الشيخ ومن يأذن له من مشرفيه.'),
+  ('حذف حسابك', 'من «المزيد» ثم «حسابي» ثم «حذف الحساب»: يُحذف حسابك وأسئلتك وأجوبتها من الخادم نهائيًا.'),
+  ('ما لا نفعله', 'لا إعلانات، ولا تتبّع، ولا بيع للمعلومات، ولا مشاركة لها مع أحد.'),
+  ('الشبكة', 'تُستعمل الشبكة لإحضار الكتاب الذي تفتحه إلى جوالك، ثم يُقرأ بلا شبكة، ولإرسال الأسئلة واستقبال أجوبتها.'),
   ('التواصل', 'لأي سؤال عن الخصوصية تواصل مع المطوّر من صفحة «المزيد».'),
 ];
 

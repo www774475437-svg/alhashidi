@@ -31,7 +31,7 @@ class HomeTab extends StatelessWidget {
               Expanded(child: Waiting(failed: lib.failed, onRetry: lib.load, words: 'تعذّر فتح المحتوى')),
             ]);
           }
-          final feed = kAsk ? lib.feed : [for (final f in lib.feed) if (f.kind != 'ask') f];
+          final feed = uiAsk ? lib.feed : [for (final f in lib.feed) if (f.kind != 'ask') f];
           final last = Store.I.recent.isEmpty ? null : Store.I.recent.first;
           final lastBook = last == null ? null : lib.byId[last];
           final at = last == null ? null : Store.I.places[last];
