@@ -1,0 +1,15 @@
+This is the official app of Sheikh Faisal bin Abduh Qaid Al-Hashidi, a Yemeni author and preacher. The developer built it for the sheikh, with his permission. The sheikh has seen the app and wrote publicly to thank the developer for it. All books, the biography and the articles in the app are the sheikh's own works, used with his permission; the books are served from the app's own server.
+
+NO ACCOUNT AND NO SIGN-IN ARE NEEDED. Reading the books, the biography and the articles works without any account.
+
+How to see the main feature: open the «المكتبة» tab (second tab), open any section, tap a book, then «اقرأ الكتاب». The book downloads once and is read inside the app, also offline afterwards.
+
+"Ask the Sheikh" («اسأل الشيخ»): a reader can send a written question to the sheikh and later reads the sheikh's answer on the same page. This is private one-to-one correspondence with the sheikh: questions are never shown to other users, and only the sheikh and the helpers he allows can read them. There is no public user-generated content, no forum and no chat between users. The sheikh can delete a question and block its sender. The section appears in the tab bar only while the sheikh has it switched on; if you do not see it during review, it is switched off at that moment and nothing else is affected.
+
+When a reader sends his first question, the app creates an anonymous account for him (an account number and a key stored on the device, plus a display name if he types one). No e-mail, phone number or password is requested.
+
+Account deletion: «المزيد» (last tab) → «حسابي» → «حذف الحساب». It permanently deletes the account with its questions and answers from the server.
+
+The invitation code field in «حسابي» is only for the sheikh and his helpers.
+
+The app has no ads, no purchases and no tracking.
