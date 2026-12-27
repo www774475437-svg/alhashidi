@@ -61,6 +61,9 @@ for v in vs:
 builds = api('GET', f'/v1/builds?filter[app]={aid}&sort=-uploadedDate&limit=5').get('data', [])
 for b in builds:
     print('build', b['attributes']['version'], b['attributes']['processingState'])
+# an upload Apple turned away never becomes a build: it says why here
+for u in api('GET', f'/v1/apps/{aid}/buildUploads?limit=6&sort=-uploadedDate').get('data', []):
+    print('upload', u['attributes'].get('cfBundleVersion'), u['attributes'].get('uploadedDate'), json.dumps(u['attributes'].get('state'), ensure_ascii=False)[:1500])
 DO = e.get('DO', 'look')
 if DO == 'cancel':
     for rs in api('GET', f'/v1/apps/{aid}/reviewSubmissions?filter[state]=WAITING_FOR_REVIEW,READY_FOR_REVIEW&limit=5').get('data', []):
