@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/content.dart';
+import '../services/live.dart';
 import '../services/store.dart';
 import 'kit.dart';
 import 'library_tab.dart';
+import 'news.dart';
 import 'parts.dart';
 import 'posts.dart';
 import 'search.dart';
@@ -20,7 +22,7 @@ class HomeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([Content.I, Store.I]),
+        listenable: Listenable.merge([Content.I, Store.I, Live.I]),
         builder: (context, _) {
           final lib = Content.I;
           final top = MediaQuery.of(context).padding.top;
@@ -87,6 +89,7 @@ class HomeTab extends StatelessWidget {
         'shelf' => _Shelf(f.cat),
         'facts' => _Facts(onLibrary: onLibrary),
         'ask' => _AskCard(onAsk: onAsk),
+        'loved' => const _Loved(),
         _ => const SizedBox.shrink(),
       };
 }
@@ -107,10 +110,11 @@ class _Head extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const ToneShade(child: Text(kAppName, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.3))),
+              const FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: ToneShade(child: Text(kAppName, maxLines: 1, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.3)))),
               Text('كتبه، وترجمته، ودرره', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.5, color: mutedOf(context))),
             ]),
           ),
+          const NewsBell(),
         ]),
       );
 }
@@ -202,6 +206,30 @@ class _Shelf extends StatelessWidget {
           itemCount: list.length,
           separatorBuilder: (_, __) => const SizedBox(width: 18),
           itemBuilder: (_, i) => ShelfBook(list[i]),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// The books readers liked most. It appears once there are enough of them to say so.
+class _Loved extends StatelessWidget {
+  const _Loved();
+  @override
+  Widget build(BuildContext context) {
+    final list = Content.I.books.where((b) => Live.I.likesOf(b.id) > 0).toList()..sort((a, b) => Live.I.likesOf(b.id).compareTo(Live.I.likesOf(a.id)));
+    if (list.length < 3) return const SizedBox.shrink();
+    final top = list.take(12).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionHead('الأكثر إعجابًا', onAll: () => push(context, const AllBooksPage(first: 2))),
+      SizedBox(
+        height: 116 * 1.43 + 66,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
+          itemCount: top.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 18),
+          itemBuilder: (_, i) => ShelfBook(top[i]),
         ),
       ),
     ]);

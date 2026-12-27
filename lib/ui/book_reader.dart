@@ -11,6 +11,7 @@ import '../services/shelf.dart';
 import '../services/store.dart';
 import 'kit.dart';
 import 'parts.dart';
+import 'quote.dart';
 
 /// A book of the sheikh read inside the app, in its own printed pages. The first time it is
 /// opened the book is brought to the phone, and after that it opens at once, with no network.
@@ -43,7 +44,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
 
   Future<void> _start() async {
     setState(() => _failed = false);
-    if (!Shelf.I.has(b.id)) {
+    if (!Shelf.I.has(b.fileId)) {
       setState(() => _fetching = true);
       final ok = await Shelf.I.fetch(b);
       if (!mounted) return;
@@ -54,7 +55,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
       }
     }
     try {
-      final d = await PdfDocument.openFile(Shelf.I.pathOf(b.id));
+      final d = await PdfDocument.openFile(Shelf.I.pathOf(b.fileId));
       if (!mounted) {
         d.close();
         return;
@@ -68,7 +69,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
       Store.I.keepPlace(b.id, _page);
     } catch (_) {
       // a file that does not open is not a book: it is removed so the next try brings it afresh
-      await Shelf.I.remove(b.id);
+      await Shelf.I.remove(b.fileId);
       if (mounted) setState(() => _failed = true);
     }
   }
@@ -121,6 +122,12 @@ class _BookReaderPageState extends State<BookReaderPage> {
     Store.I.keepPlace(b.id, p);
   }
 
+  Future<void> _quote() async {
+    final image = await _draw(_page, MediaQuery.of(context).size.width * MediaQuery.of(context).devicePixelRatio * 1.25);
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(settings: const RouteSettings(name: 'reader'), builder: (_) => QuotePage(b, _page, image: image)));
+  }
+
   Future<void> _goTo() async {
     final c = TextEditingController();
     final p = await showDialog<int>(
@@ -157,7 +164,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
     if (_failed) {
       body = Waiting(failed: true, onRetry: _start, words: 'تعذّر إحضار الكتاب\nتأكد من اتصال الشبكة');
     } else if (_doc == null) {
-      final note = Shelf.I.progressOf(b.id);
+      final note = Shelf.I.progressOf(b.fileId);
       body = Center(
         child: Padding(
           padding: const EdgeInsets.all(36),
@@ -248,7 +255,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
           right: 14,
           child: Row(children: [
             GlassCircle(CupertinoIcons.chevron_right, size: 46, tip: 'رجوع', onTap: () {
-              if (_fetching) Shelf.I.cancel(b.id);
+              if (_fetching) Shelf.I.cancel(b.fileId);
               Navigator.of(context).maybePop();
             }),
             Expanded(
@@ -305,7 +312,9 @@ class _BookReaderPageState extends State<BookReaderPage> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              GlassCircle(CupertinoIcons.text_quote, size: 54, tip: 'اقتباس من هذه الصفحة', onTap: _quote),
+              const SizedBox(width: 8),
               GlassCircle(CupertinoIcons.number, size: 54, tip: 'اذهب إلى صفحة', onTap: _goTo),
             ]),
           ),

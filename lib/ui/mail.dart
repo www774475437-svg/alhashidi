@@ -211,7 +211,7 @@ class _MailPageState extends State<MailPage> {
                         const SizedBox(height: 16),
                         SoftButton(label: _busy ? 'لحظة…' : 'دخول', icon: CupertinoIcons.arrow_left_circle_fill, onTap: _busy ? null : _in),
                         const SizedBox(height: 10),
-                        SoftButton(label: 'حساب جديد بهذا البريد', icon: CupertinoIcons.person_badge_plus, soft: true, onTap: _busy ? null : _new),
+                        SoftButton(label: 'حساب جديد بهذا البريد', icon: CupertinoIcons.plus_circle, soft: true, onTap: _busy ? null : _new),
                         const SizedBox(height: 6),
                         Center(child: TextButton(onPressed: _busy ? null : _forgot, child: const Text('نسيت كلمة المرور'))),
                       ]),

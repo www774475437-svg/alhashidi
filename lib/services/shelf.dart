@@ -47,6 +47,18 @@ class Shelf extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// How much room the books take on the phone.
+  Future<Map<String, int>> sizes() async {
+    final out = <String, int>{};
+    for (final id in saved) {
+      try {
+        out[id] = await File(pathOf(id)).length();
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  Directory? get place => _dir;
   String pathOf(String id) => '${_dir?.path}/$id.pdf';
   bool has(String id) => saved.contains(id);
   ValueNotifier<double>? progressOf(String id) => _running[id];
@@ -54,23 +66,23 @@ class Shelf extends ChangeNotifier {
   /// Brings the book to the phone. The number it reports runs from 0 to 1. Returns whether it came whole.
   Future<bool> fetch(Book b) async {
     if (kIsWeb || _dir == null) return false;
-    if (has(b.id)) return true;
-    if (_running.containsKey(b.id)) return false;
+    if (has(b.fileId)) return true;
+    if (_running.containsKey(b.fileId)) return false;
     final note = ValueNotifier<double>(0);
-    _running[b.id] = note;
+    _running[b.fileId] = note;
     notifyListeners();
-    final part = File('${_dir!.path}/${b.id}.part');
+    final part = File('${_dir!.path}/${b.fileId}.part');
     var ok = false;
     try {
       for (final url in [b.url, ...b.spare]) {
-        if (_stopped.contains(b.id)) break;
+        if (_stopped.contains(b.fileId)) break;
         note.value = 0;
         ok = await _bring(b, url, part, note);
         if (ok) break;
       }
     } finally {
-      _stopped.remove(b.id);
-      _running.remove(b.id);
+      _stopped.remove(b.fileId);
+      _running.remove(b.fileId);
       if (!ok) {
         try {
           if (await part.exists()) await part.delete();
@@ -84,7 +96,7 @@ class Shelf extends ChangeNotifier {
   /// One try from one place.
   Future<bool> _bring(Book b, String url, File part, ValueNotifier<double> note) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
-    _clients[b.id] = client;
+    _clients[b.fileId] = client;
     try {
       Uri uri;
       try {
@@ -113,14 +125,14 @@ class Shelf extends ChangeNotifier {
       // a real book file begins with these four letters; a page of words in its place is not kept
       final head = await part.openRead(0, 4).first;
       if (got <= 1000 || (whole > 0 && got != whole) || String.fromCharCodes(head) != '%PDF') return false;
-      await part.rename(pathOf(b.id));
-      saved.add(b.id);
+      await part.rename(pathOf(b.fileId));
+      saved.add(b.fileId);
       return true;
     } catch (_) {
       return false;
     } finally {
       client.close(force: true);
-      _clients.remove(b.id);
+      _clients.remove(b.fileId);
     }
   }
 

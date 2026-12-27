@@ -7,7 +7,7 @@ import 'parts.dart';
 
 /// The words of the biography that tell who the sheikh is, each as it stands in the book, with its page.
 const List<(String, IconData, String, int)> kBrief = [
-  ('اسمه ومولده', CupertinoIcons.person_crop_square_fill,
+  ('اسمه ومولده', CupertinoIcons.tag_fill,
       'هو أبو عبد الله فيصل بن عبده قائد الحاشدي، ولد في قرية (ريد) مديرية (ذي السفال) محافظة (إب) الجمهورية اليمنية، في الساعة الواحدة ظهر الجمعة، ثالث أيام التشريق عام (1389هـ).', 10),
   ('طلبه العلم', CupertinoIcons.book_fill,
       'بدأ دراسته في سن مبكرة على أيدي بعض المشايخ، فحفظ بعضًا من القرآن الكريم، وتعلّم شيئًا من العلوم التي كانت سائدة.', 10),

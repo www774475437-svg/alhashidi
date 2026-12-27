@@ -13,6 +13,10 @@ d['CFBundleDevelopmentRegion'] = 'ar'
 d['CFBundleLocalizations'] = ['ar']
 d['ITSAppUsesNonExemptEncryption'] = False
 d['LSApplicationQueriesSchemes'] = ['tg', 'https']
+# the links alhashidi://k/b05 that the pages of the site open the app with
+d['CFBundleURLTypes'] = [{'CFBundleTypeRole': 'Viewer', 'CFBundleURLName': BID, 'CFBundleURLSchemes': ['alhashidi']}]
+d['FlutterDeepLinkingEnabled'] = False  # the app reads its links itself
+d['NSPhotoLibraryUsageDescription'] = 'ليختار الشيخ صورة غلاف الكتاب الذي يضيفه.'
 p.write_bytes(plistlib.dumps(d))
 
 pod = ios / 'Podfile'
@@ -33,6 +37,13 @@ if team and prof and os.environ.get('SIGN_IN_BUILD') == '1':
 assert 'PRODUCT_BUNDLE_IDENTIFIER = %s;' % BID in s, 'bundle identifier not found'
 s = s.replace('PRODUCT_BUNDLE_IDENTIFIER = %s;' % BID, 'PRODUCT_BUNDLE_IDENTIFIER = %s;%s' % (BID, extra))
 s = re.sub(r'TARGETED_DEVICE_FAMILY = "[\d,]+";', 'TARGETED_DEVICE_FAMILY = "1,2";', s)
+# notices, and the links of the site that open in the app
+HOSTS = ['faisalalhashidi.com', 'www.faisalalhashidi.com', 'alhashidi-books.www774475437.workers.dev']
+(ios / 'Runner/Runner.entitlements').write_bytes(plistlib.dumps({
+    'aps-environment': 'production', 'com.apple.developer.associated-domains': ['applinks:' + h for h in HOSTS]}))
+if 'CODE_SIGN_ENTITLEMENTS' not in s:
+    s = s.replace('INFOPLIST_FILE = Runner/Info.plist;', 'INFOPLIST_FILE = Runner/Info.plist;\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;')
+assert s.count('CODE_SIGN_ENTITLEMENTS') >= 3, 'entitlements not wired'
 pbx.write_text(s)
 fw = ios / 'Flutter/AppFrameworkInfo.plist'
 if fw.exists():

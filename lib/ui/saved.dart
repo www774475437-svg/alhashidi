@@ -5,6 +5,7 @@ import '../data/content.dart';
 import '../services/store.dart';
 import 'kit.dart';
 import 'parts.dart';
+import 'quote.dart';
 
 /// What he kept: the books, the pearls and articles, and the pages he marked in the biography.
 class SavedTab extends StatefulWidget {
@@ -45,6 +46,14 @@ class _SavedTabState extends State<SavedTab> {
                 body.add(Padding(padding: const EdgeInsets.only(bottom: 12), child: p.short ? PearlCard(p) : ArticleCard(p)));
               }
             }
+          } else if (_i == 2) {
+            if (s.quotes.isEmpty) {
+              body.add(const Padding(padding: EdgeInsets.only(top: 60), child: Nothing(CupertinoIcons.text_quote, 'اقتباساتك من كتب الشيخ تجدها هنا، ولا يراها غيرك\nافتح كتابًا، ثم اضغط علامة الاقتباس أسفل الصفحة')));
+            } else {
+              for (final q in s.quotes) {
+                body.add(Padding(padding: const EdgeInsets.only(bottom: 12), child: QuoteCard(q)));
+              }
+            }
           } else {
             if (marks.isEmpty) {
               body.add(const Padding(padding: EdgeInsets.only(top: 60), child: Nothing(CupertinoIcons.bookmark, 'الصفحات التي تعلّمها في الكتب والترجمة تجدها هنا')));
@@ -68,7 +77,7 @@ class _SavedTabState extends State<SavedTab> {
               const PageHead(title: 'محفوظاتي'),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
-                child: LensTabs(items: const ['الكتب', 'الدرر والمقالات', 'علاماتي'], selected: _i, onChanged: (i) => setState(() => _i = i)),
+                child: LensTabs(items: const ['الكتب', 'الدرر', 'اقتباساتي', 'علاماتي'], selected: _i, onChanged: (i) => setState(() => _i = i)),
               ),
               ...body,
             ],

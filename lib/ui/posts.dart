@@ -18,17 +18,18 @@ class _PostsPageState extends State<PostsPage> {
   late int _i = widget.first;
   @override
   Widget build(BuildContext context) {
-    final lib = Content.I;
-    final list = switch (_i) {
-      0 => lib.posts.where((p) => p.short && p.own).toList(),
-      1 => lib.posts.where((p) => p.short && !p.own).toList(),
-      _ => lib.articles,
-    };
     return Scaffold(
       appBar: AppBar(title: const Text('الدرر والمقالات')),
       body: ListenableBuilder(
-        listenable: Store.I,
-        builder: (context, _) => Column(children: [
+        listenable: Listenable.merge([Store.I, Content.I]),
+        builder: (context, _) {
+          final lib = Content.I;
+          final list = switch (_i) {
+            0 => lib.posts.where((p) => p.short && p.own).toList(),
+            1 => lib.posts.where((p) => p.short && !p.own).toList(),
+            _ => lib.articles,
+          };
+          return Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
             child: LensTabs(items: const ['درر الشيخ', 'منتقياته', 'المقالات'], selected: _i, onChanged: (i) => setState(() => _i = i)),
@@ -41,7 +42,8 @@ class _PostsPageState extends State<PostsPage> {
               itemBuilder: (c, i) => Padding(padding: const EdgeInsets.only(bottom: 12), child: list[i].short ? PearlCard(list[i]) : ArticleCard(list[i])),
             ),
           ),
-        ]),
+        ]);
+        },
       ),
     );
   }
@@ -83,7 +85,7 @@ class PostPage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(22),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: () => openBook(context, book),
+                  onTap: () => p.page > 0 ? readBook(context, book, page: p.page) : openBook(context, book),
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Row(children: [
@@ -91,7 +93,7 @@ class PostPage extends StatelessWidget {
                       const SizedBox(width: 16),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('من كتاب', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: toneOf(context))),
+                          Text(p.page > 0 ? 'من كتاب، صفحة ${p.page}' : 'من كتاب', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: toneOf(context))),
                           Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, height: 1.5)),
                         ]),
                       ),

@@ -35,12 +35,21 @@ class Account extends ChangeNotifier {
   int? defTone; // the colour the sheikh chose for everyone who has not chosen his own
   int answers = 0; // answers the reader has not seen yet
   int inbox = 0; // questions waiting for the sheikh
+  int limit = 5; // questions one may send in a day
+  String word = ''; // the sheikh's word to those who ask
+  String site = ''; // the sheikh's own address, once it is his
+  List<String> topics = []; // where this account's notices come
+
+  /// What each answer of the service also tells of the likes (Live listens).
+  void Function(Map<String, dynamic> d)? onLikes;
 
   bool get has => _key != null;
+  String? get key => _key;
   bool get isDev => role == 'dev';
   bool get isSheikh => role == 'sheikh';
   bool get isBoss => isDev || isSheikh;
   bool get isStaff => role.isNotEmpty;
+  bool can(String what) => isBoss || (role == 'mod' && perms.contains(what));
   bool get canAnswer => isSheikh || (role == 'mod' && perms.contains('ask'));
 
   /// «اسأل الشيخ» has a place in the bar when it is open, and always for those who run it.
@@ -70,16 +79,21 @@ class Account extends ChangeNotifier {
     if (c != null) {
       askOpen = c['ask'] == true;
       defTone = (c['tone'] as num?)?.toInt();
+      limit = (c['limit'] as num?)?.toInt() ?? 5;
+      word = '${c['word'] ?? ''}';
+      site = '${c['site'] ?? ''}';
     }
     final n = d['counts'] as Map?;
     if (n != null) {
       answers = (n['answers'] as num?)?.toInt() ?? 0;
       inbox = (n['inbox'] as num?)?.toInt() ?? 0;
     }
+    if (d['topics'] is List) topics = [for (final x in d['topics'] as List) '$x'];
+    if (d['likes'] != null || d['mine'] != null) onLikes?.call(d);
     if (save) {
       _p?.setString('acct_me', jsonEncode({
         'me': {'id': id, 'name': name, 'role': role, 'perms': perms, 'email': email},
-        'config': {'ask': askOpen, 'tone': defTone},
+        'config': {'ask': askOpen, 'tone': defTone, 'limit': limit, 'word': word, 'site': site},
       }));
     }
     notifyListeners();
@@ -119,6 +133,8 @@ class Account extends ChangeNotifier {
     email = null;
     answers = 0;
     inbox = 0;
+    topics = [];
+    onLikes?.call({'mine': []});
     await _p?.remove('acct_key');
     await _p?.remove('acct_me');
     notifyListeners();
@@ -202,10 +218,10 @@ class Account extends ChangeNotifier {
     return r.error;
   }
 
-  Future<String?> ask(String text, String name) async {
+  Future<String?> ask(String text, String name, {String ch = '', String about = ''}) async {
     final e = await ensure(name: name);
     if (e != null) return e;
-    final r = await call('POST', '/q', {'text': text, 'name': name});
+    final r = await call('POST', '/q', {'text': text, 'name': name, 'ch': ch, 'about': about});
     if (r.ok) this.name = name;
     return r.error;
   }

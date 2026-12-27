@@ -21,6 +21,9 @@ class Store extends ChangeNotifier {
   final Map<String, int> places = {}; // book → the page he stopped at
   final Map<String, List<int>> marks = {}; // book → pages he marked
   List<String> recent = []; // books he opened, newest first
+  List<Map<String, dynamic>> quotes = []; // what he quoted for himself: id, t, h, b, p, at
+  int seenNews = 0; // the last of «الجديد» he saw
+  bool noteBooks = true, noteDurar = true; // which notices he wants
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
@@ -33,6 +36,12 @@ class Store extends ChangeNotifier {
     favPosts.addAll((_p.getStringList('fav_posts') ?? const []).map(int.tryParse).whereType<int>());
     closed.addAll(_p.getStringList('closed') ?? const []);
     recent = _p.getStringList('recent') ?? [];
+    seenNews = _p.getInt('seen_news') ?? 0;
+    noteBooks = _p.getBool('note_books') ?? true;
+    noteDurar = _p.getBool('note_durar') ?? true;
+    try {
+      quotes = [for (final q in (jsonDecode(_p.getString('quotes') ?? '[]') as List)) Map<String, dynamic>.from(q as Map)];
+    } catch (_) {}
     try {
       (jsonDecode(_p.getString('places') ?? '{}') as Map<String, dynamic>).forEach((k, v) => places[k] = (v as num).toInt());
       (jsonDecode(_p.getString('marks') ?? '{}') as Map<String, dynamic>)
@@ -62,6 +71,39 @@ class Store extends ChangeNotifier {
   void setFont(double s) {
     fontSize = s.clamp(16, 34);
     _p.setDouble('font', fontSize);
+    notifyListeners();
+  }
+
+  /// Keeps a quote of his own, or keeps his correction of one.
+  void keepQuote(Map<String, dynamic> q) {
+    final i = quotes.indexWhere((x) => x['id'] == q['id']);
+    if (i < 0) {
+      quotes.insert(0, q);
+    } else {
+      quotes[i] = q;
+    }
+    _p.setString('quotes', jsonEncode(quotes));
+    notifyListeners();
+  }
+
+  void dropQuote(Object? id) {
+    quotes.removeWhere((x) => x['id'] == id);
+    _p.setString('quotes', jsonEncode(quotes));
+    notifyListeners();
+  }
+
+  void sawNews(int id) {
+    if (id <= seenNews) return;
+    seenNews = id;
+    _p.setInt('seen_news', id);
+    notifyListeners();
+  }
+
+  void setNotes({bool? books, bool? durar}) {
+    noteBooks = books ?? noteBooks;
+    noteDurar = durar ?? noteDurar;
+    _p.setBool('note_books', noteBooks);
+    _p.setBool('note_durar', noteDurar);
     notifyListeners();
   }
 

@@ -3,6 +3,8 @@
 // and his supervisors, invitations, and the questions with their answers.
 // All of it lives in one small database inside this Durable Object.
 import { DurableObject } from 'cloudflare:workers';
+import { push } from './push.js';
+import books from './books.json';
 
 // the developer's own code opens his panel; only its fingerprint is written here
 const DEV_HASH = 'c5433c35723fa88fce6a4e1e35a08226eb14e16b485006492e9510747e25e029';
@@ -21,7 +23,9 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 const rand = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
-const PERMS = ['ask'];
+const PERMS = ['ask', 'durar', 'books'];
+const SECTIONS = ['العقيدة والمنهج', 'السيرة والحديث', 'الفقه والعبادات', 'القرآن وحفظه', 'الخطب والمواعظ', 'الآداب والأخلاق', 'الأسرة والمشاعر', 'اللغة والأدب', 'الفوائد والمنتقيات', 'متفرقات'];
+const OWN = 10000000; // what is published inside the app is numbered from here, above the channel's own numbers
 
 export class Hub extends DurableObject {
   constructor(ctx, env) {
@@ -41,12 +45,29 @@ export class Hub extends DurableObject {
       CREATE TABLE IF NOT EXISTS keys(kh TEXT PRIMARY KEY, id INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS grants(email TEXT PRIMARY KEY, role TEXT NOT NULL, perms TEXT NOT NULL DEFAULT '', by INTEGER NOT NULL, at INTEGER NOT NULL);
     `);
-    // the e-mail came after the first accounts
-    try {
-      this.sql.exec('ALTER TABLE acct ADD COLUMN email TEXT');
-    } catch {
-      // it is there already
+    // what came after the first accounts: the e-mail, then what «اسأل الشيخ» learned later
+    for (const c of ['acct ADD COLUMN email TEXT', "acct ADD COLUMN nt TEXT", "q ADD COLUMN ch TEXT NOT NULL DEFAULT ''", "q ADD COLUMN about TEXT NOT NULL DEFAULT ''",
+      'q ADD COLUMN star INTEGER NOT NULL DEFAULT 0', 'q ADD COLUMN pin INTEGER NOT NULL DEFAULT 0', 'q ADD COLUMN read_at INTEGER', 'q ADD COLUMN pub INTEGER', 'q ADD COLUMN first INTEGER NOT NULL DEFAULT 0']) {
+      try {
+        this.sql.exec('ALTER TABLE ' + c);
+      } catch {
+        // it is there already
+      }
     }
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS likes(id INTEGER NOT NULL, book TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(id, book));
+      CREATE INDEX IF NOT EXISTS likes_book ON likes(book);
+      CREATE TABLE IF NOT EXISTS book(id TEXT PRIMARY KEY, t TEXT NOT NULL, s TEXT NOT NULL DEFAULT '', c TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 1,
+        shown INTEGER NOT NULL DEFAULT 1, by INTEGER NOT NULL, at INTEGER NOT NULL, upd INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS ed(id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', file TEXT NOT NULL,
+        cover TEXT NOT NULL DEFAULT '', n INTEGER NOT NULL DEFAULT 0, z INTEGER NOT NULL DEFAULT 0, cur INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 0, by INTEGER NOT NULL, at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS ed_book ON ed(book);
+      CREATE TABLE IF NOT EXISTS durra(id INTEGER PRIMARY KEY, h TEXT NOT NULL DEFAULT '', t TEXT NOT NULL, book TEXT NOT NULL DEFAULT '', page INTEGER NOT NULL DEFAULT 0,
+        hidden INTEGER NOT NULL DEFAULT 0, by INTEGER NOT NULL, at INTEGER NOT NULL, upd INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS fatwa(id INTEGER PRIMARY KEY AUTOINCREMENT, q TEXT NOT NULL, a TEXT NOT NULL, ch TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, by INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS up(id TEXT PRIMARY KEY, by INTEGER NOT NULL, at INTEGER NOT NULL);
+    `);
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS acct_email ON acct(email) WHERE email IS NOT NULL');
   }
 
@@ -74,7 +95,66 @@ export class Hub extends DurableObject {
     return true;
   }
   config() {
-    return { ask: !!this.get('ask', false), tone: this.get('tone', null) };
+    return { ask: !!this.get('ask', false), tone: this.get('tone', null), limit: this.get('limit', 5), word: this.get('word', ''), site: this.get('site', ''), lib: this.get('lib', 0) };
+  }
+  /** Something the readers see has changed: the phones read the lists again. */
+  bump() {
+    const v = Math.max(this.get('lib', 0) + 1, Date.now());
+    this.set('lib', v);
+    return v;
+  }
+  can(a, what) {
+    return a.role === 'sheikh' || a.role === 'dev' || (a.role === 'mod' && a.perms.split(',').includes(what));
+  }
+  /** The names an account's notices go under: long and random, so no one guesses another's. */
+  topics(a) {
+    let nt = a.nt;
+    if (!nt) {
+      nt = rand(12);
+      this.sql.exec('UPDATE acct SET nt=? WHERE id=?', nt, a.id);
+    }
+    let staff = this.get('staff_topic', '');
+    if (!staff) this.set('staff_topic', (staff = 's_' + rand(12)));
+    return ['u_' + nt, ...(this.canAnswer(a) ? [staff] : [])];
+  }
+  /** Written in «الجديد», and sent to the phones. It never keeps the one who published waiting, nor fails him. */
+  tell(kind, title, text, ref) {
+    this.sql.exec('INSERT INTO news(kind,title,text,ref,at) VALUES(?,?,?,?,?)', kind, title, text, ref, Date.now());
+    this.sql.exec('DELETE FROM news WHERE id NOT IN (SELECT id FROM news ORDER BY id DESC LIMIT 200)');
+    this.send(kind === 'durra' ? 'durar' : 'books', title, text, ref);
+  }
+  send(topic, title, text, ref) {
+    this.ctx.waitUntil(push(this.env, topic, title, text, ref).catch((e) => console.log('push', String(e).slice(0, 200))));
+  }
+  edOf(e) {
+    return { id: e.id, label: e.label, note: e.note, file: e.file, cover: e.cover, n: e.n, z: e.z, at: e.at, cur: !!e.cur, shown: !!e.shown };
+  }
+  /** All that was added or changed inside the app, laid by the phone over what it came with. */
+  library(all) {
+    const eds = {};
+    for (const e of this.all('SELECT * FROM ed ORDER BY id')) if (all || e.cur || e.shown) (eds[e.book] ??= []).push(this.edOf(e));
+    return {
+      v: this.get('lib', 0),
+      books: this.all(`SELECT * FROM book ${all ? '' : 'WHERE shown=1'} ORDER BY at DESC`).map((b) => ({ id: b.id, t: b.t, s: b.s, c: b.c, own: !!b.own, shown: !!b.shown, at: b.at, upd: b.upd })),
+      off: this.all('SELECT id FROM book WHERE shown=0').map((b) => b.id),
+      eds,
+      durar: this.all('SELECT id,h,t,book,page,at FROM durra WHERE hidden=0 ORDER BY at DESC LIMIT 2000'),
+      hidden: this.all('SELECT id FROM durra WHERE hidden=1').map((d) => d.id),
+      fatwas: this.all('SELECT id,q,a,ch,at FROM fatwa ORDER BY id DESC LIMIT 1000'),
+      news: this.all('SELECT id,kind,title,text,ref,at FROM news ORDER BY id DESC LIMIT 60'),
+    };
+  }
+  likes() {
+    const o = {};
+    for (const r of this.all('SELECT book, COUNT(*) n FROM likes GROUP BY book')) o[r.book] = r.n;
+    return o;
+  }
+  known(id) {
+    return Object.hasOwn(books, id) || !!this.one('SELECT 1 x FROM book WHERE id=?', id);
+  }
+  nameOf(id) {
+    const b = this.one('SELECT t FROM book WHERE id=?', id);
+    return b ? b.t : '';
   }
   face(a) {
     return { id: a.id, name: a.name, role: a.role, perms: a.perms ? a.perms.split(',') : [], blocked: !!a.blocked, email: a.email || null };
@@ -105,7 +185,7 @@ export class Hub extends DurableObject {
     let body = {};
     if (m === 'POST' || m === 'PUT') {
       const t = await req.text();
-      if (t.length > 20000) return no('الرسالة أطول مما يُقبل.', 413);
+      if (t.length > 40000) return no('الرسالة أطول مما يُقبل.', 413);
       try {
         body = t ? JSON.parse(t) : {};
       } catch {
@@ -113,7 +193,13 @@ export class Hub extends DurableObject {
       }
     }
 
-    if (p === '/config' && m === 'GET') return json({ config: this.config() });
+    if (p === '/config' && m === 'GET') return json({ config: this.config(), likes: this.likes() });
+    // the additions: nothing is sent again to a phone that has the latest
+    if (p === '/lib' && m === 'GET') {
+      const v = this.get('lib', 0);
+      if (url.searchParams.get('v') === String(v)) return json({ v, same: true, likes: this.likes() });
+      return json({ ...this.library(false), likes: this.likes() });
+    }
     if (p === '/invite' && m === 'GET') {
       const c = clean(url.searchParams.get('code'), 80);
       if ((await sha(c)) === DEV_HASH) return json({ role: 'dev', used: false });
@@ -163,6 +249,8 @@ export class Hub extends DurableObject {
       if (other && other.id !== me.id) {
         // the owner of this e-mail has an account already: this phone joins it, and brings what it had
         this.sql.exec('UPDATE q SET by=? WHERE by=?', other.id, me.id);
+        this.sql.exec('UPDATE OR IGNORE likes SET id=? WHERE id=?', other.id, me.id);
+        this.sql.exec('DELETE FROM likes WHERE id=?', me.id);
         this.sql.exec('UPDATE invite SET by=? WHERE by=?', other.id, me.id);
         this.sql.exec('UPDATE invite SET used_by=? WHERE used_by=?', other.id, me.id);
         if (RANK[me.role] > RANK[other.role]) this.sql.exec('UPDATE acct SET role=?, perms=? WHERE id=?', me.role, me.perms, other.id);
@@ -200,7 +288,16 @@ export class Hub extends DurableObject {
 
     if (p === '/me' && m === 'GET') {
       this.sql.exec('UPDATE acct SET seen=? WHERE id=?', now, me.id);
-      return json({ me: this.face(me), config: this.config(), counts: this.counts(me) });
+      return json({ me: this.face(me), config: this.config(), counts: this.counts(me), topics: this.topics(me), likes: this.likes(), mine: this.all('SELECT book FROM likes WHERE id=?', me.id).map((x) => x.book) });
+    }
+    // one like for each account on each book; pressing again takes it back
+    if (p === '/like' && m === 'POST') {
+      const b = clean(body.book, 20);
+      if (!this.known(b)) return no('الكتاب غير موجود.', 404);
+      if (!this.allow('like:' + me.id, 400)) return no('ضغطات كثيرة اليوم. حاول غدًا.', 429);
+      if (body.on) this.sql.exec('INSERT OR IGNORE INTO likes(id,book,at) VALUES(?,?,?)', me.id, b, now);
+      else this.sql.exec('DELETE FROM likes WHERE id=? AND book=?', me.id, b);
+      return json({ ok: true, n: this.one('SELECT COUNT(*) n FROM likes WHERE book=?', b).n });
     }
     if (p === '/me' && m === 'PUT') {
       const name = clean(body.name, 40);
@@ -210,6 +307,7 @@ export class Hub extends DurableObject {
     }
     if (p === '/me' && m === 'DELETE') {
       this.sql.exec('DELETE FROM q WHERE by=?', me.id);
+      this.sql.exec('DELETE FROM likes WHERE id=?', me.id);
       this.sql.exec('DELETE FROM invite WHERE by=? AND used_by IS NULL', me.id);
       this.sql.exec('DELETE FROM keys WHERE id=?', me.id);
       this.sql.exec('DELETE FROM acct WHERE id=?', me.id);
@@ -237,14 +335,18 @@ export class Hub extends DurableObject {
       if (me.blocked) return no('لا يمكنك إرسال الأسئلة من هذا الحساب.', 403);
       const text = clean(body.text, 2000);
       if (text.length < 5) return no('اكتب سؤالك أولًا.');
-      if (!this.allow('q:' + me.id, 5)) return no('أرسلت 5 أسئلة اليوم، وهذا حدّ اليوم الواحد. أرسل ما بقي غدًا.', 429);
+      const lim = this.get('limit', 5);
+      if (!this.allow('q:' + me.id, lim)) return no(`بلغت حدّ الأسئلة في اليوم الواحد (${lim}). أرسل ما بقي غدًا.`, 429);
       const name = body.name != null ? clean(body.name, 40) : me.name;
       if (name !== me.name) this.sql.exec('UPDATE acct SET name=? WHERE id=?', name, me.id);
-      this.sql.exec('INSERT INTO q(by,name,text,at) VALUES(?,?,?,?)', me.id, name, text, now);
-      return json({ ok: true, id: this.one('SELECT last_insert_rowid() id').id });
+      this.sql.exec('INSERT INTO q(by,name,text,at,ch,about) VALUES(?,?,?,?,?,?)', me.id, name, text, now, clean(body.ch, 40), clean(body.about, 120));
+      const qid = this.one('SELECT last_insert_rowid() id').id;
+      this.topics(me);
+      this.send(this.get('staff_topic', ''), 'سؤال جديد', 'وصل سؤال جديد إلى «اسأل الشيخ»', 'ask');
+      return json({ ok: true, id: qid });
     }
     if (p === '/q/mine' && m === 'GET') {
-      const list = this.all('SELECT id, text, at, ans, ans_at FROM q WHERE by=? ORDER BY id DESC LIMIT 100', me.id);
+      const list = this.all('SELECT id, text, at, ans, ans_at, ch, about, read_at, pub, first FROM q WHERE by=? ORDER BY id DESC LIMIT 100', me.id);
       this.sql.exec('UPDATE q SET seen=1 WHERE by=? AND ans_at IS NOT NULL', me.id);
       return json({ list });
     }
@@ -252,25 +354,80 @@ export class Hub extends DurableObject {
       if (!this.canAnswer(me)) return no('هذه الصفحة للشيخ ومن يأذن له.', 403);
       const open = url.searchParams.get('open') !== '0';
       const before = parseInt(url.searchParams.get('before') || '0') || 0;
+      const star = url.searchParams.get('star') === '1';
+      const find = clean(url.searchParams.get('find'), 60), of = parseInt(url.searchParams.get('of') || '0') || 0;
+      const args = [];
+      let where = star ? 'q.star=1' : `q.ans_at IS ${open ? '' : 'NOT'} NULL`;
+      if (of) (where = 'q.by=?'), args.push(of);
+      if (find) (where = "(q.text LIKE ? OR q.ans LIKE ? OR q.name LIKE ?)"), args.length = 0, args.push(`%${find}%`, `%${find}%`, `%${find}%`);
+      if (before) (where += ' AND q.id < ?'), args.push(before);
       const list = this.all(
-        `SELECT q.id, q.by, q.name, q.text, q.at, q.ans, q.ans_at, COALESCE(a.blocked,0) blocked FROM q LEFT JOIN acct a ON a.id=q.by
-         WHERE q.ans_at IS ${open ? '' : 'NOT'} NULL ${before ? 'AND q.id < ' + before : ''} ORDER BY q.id ${open ? 'ASC' : 'DESC'} LIMIT 50`);
-      return json({ list, counts: this.counts(me) });
+        `SELECT q.id, q.by, q.name, q.text, q.at, q.ans, q.ans_at, q.ch, q.about, q.star, q.pin, q.pub, q.first, COALESCE(a.blocked,0) blocked FROM q LEFT JOIN acct a ON a.id=q.by
+         WHERE ${where} ORDER BY q.pin DESC, q.id ${open && !star && !find && !of ? 'ASC' : 'DESC'} LIMIT 60`, ...args);
+      return json({ list, counts: this.counts(me), ready: this.get('ready', []) });
     }
     let mm = /^\/q\/(\d+)\/answer$/.exec(p);
     if (mm && m === 'POST') {
       if (!this.canAnswer(me)) return no('الجواب للشيخ ومن يأذن له.', 403);
       const text = clean(body.text, 6000);
       if (text.length < 2) return no('اكتب الجواب أولًا.');
-      if (!this.one('SELECT 1 x FROM q WHERE id=?', +mm[1])) return no('السؤال غير موجود.', 404);
-      this.sql.exec('UPDATE q SET ans=?, ans_at=?, ans_by=?, seen=0 WHERE id=?', text, now, me.id, +mm[1]);
+      const q = this.one('SELECT * FROM q WHERE id=?', +mm[1]);
+      if (!q) return no('السؤال غير موجود.', 404);
+      let pub = q.pub;
+      if ('publish' in body) {
+        // published without the asker's name; taking it back removes it from everyone
+        if (body.publish) {
+          const qt = clean(body.q, 2000) || q.text;
+          if (pub && this.one('SELECT 1 x FROM fatwa WHERE id=?', pub)) this.sql.exec('UPDATE fatwa SET q=?, a=?, ch=? WHERE id=?', qt, text, q.ch, pub);
+          else {
+            this.sql.exec('INSERT INTO fatwa(q,a,ch,at,by) VALUES(?,?,?,?,?)', qt, text, q.ch, now, me.id);
+            pub = this.one('SELECT last_insert_rowid() id').id;
+          }
+          this.bump();
+        } else if (pub) {
+          this.sql.exec('DELETE FROM fatwa WHERE id=?', pub);
+          pub = null;
+          this.bump();
+        }
+      }
+      this.sql.exec('UPDATE q SET ans=?, ans_at=?, ans_by=?, seen=0, pub=?, read_at=COALESCE(read_at,?) WHERE id=?', text, now, me.id, pub, now, +mm[1]);
+      const t = this.one('SELECT * FROM acct WHERE id=?', q.by);
+      if (t) this.send(this.topics(t)[0], 'وصل جواب سؤالك', 'افتح «اسأل الشيخ» لقراءة الجواب', 'ask');
+      return json({ ok: true, pub });
+    }
+    mm = /^\/q\/(\d+)\/mark$/.exec(p);
+    if (mm && m === 'POST') {
+      if (!this.canAnswer(me)) return no('للشيخ ومن يأذن له.', 403);
+      if ('star' in body) this.sql.exec('UPDATE q SET star=? WHERE id=?', body.star ? 1 : 0, +mm[1]);
+      if ('pin' in body) this.sql.exec('UPDATE q SET pin=? WHERE id=?', body.pin ? 1 : 0, +mm[1]);
+      if (body.read) this.sql.exec('UPDATE q SET read_at=COALESCE(read_at,?) WHERE id=?', now, +mm[1]);
       return json({ ok: true });
+    }
+    // the sheikh writes first to one of those who asked him
+    if (p === '/q/to' && m === 'POST') {
+      if (!this.canAnswer(me)) return no('للشيخ ومن يأذن له.', 403);
+      const text = clean(body.text, 6000);
+      const t = this.one('SELECT * FROM acct WHERE id=?', +body.id || 0);
+      if (!t) return no('الحساب غير موجود.', 404);
+      if (text.length < 2) return no('اكتب الرسالة أولًا.');
+      this.sql.exec("INSERT INTO q(by,name,text,at,ans,ans_at,ans_by,first,read_at) VALUES(?,?,'',?,?,?,?,1,?)", t.id, t.name, now, text, now, me.id, now);
+      this.send(this.topics(t)[0], 'رسالة من الشيخ', 'افتح «اسأل الشيخ» لقراءتها', 'ask');
+      return json({ ok: true });
+    }
+    if (p === '/ready' && m === 'PUT') {
+      if (!this.canAnswer(me)) return no('للشيخ ومن يأذن له.', 403);
+      this.set('ready', (Array.isArray(body.list) ? body.list : []).map((x) => clean(x, 1000)).filter(Boolean).slice(0, 30));
+      return json({ ready: this.get('ready', []) });
     }
     mm = /^\/q\/(\d+)$/.exec(p);
     if (mm && m === 'DELETE') {
-      const q = this.one('SELECT by FROM q WHERE id=?', +mm[1]);
+      const q = this.one('SELECT by, pub FROM q WHERE id=?', +mm[1]);
       if (!q) return json({ ok: true });
       if (q.by !== me.id && !this.canAnswer(me)) return no('لا يُحذف إلا من صاحبه أو من الشيخ.', 403);
+      if (q.pub && this.canAnswer(me) && url.searchParams.get('pub') === '1') {
+        this.sql.exec('DELETE FROM fatwa WHERE id=?', q.pub);
+        this.bump();
+      }
       this.sql.exec('DELETE FROM q WHERE id=?', +mm[1]);
       return json({ ok: true });
     }
@@ -283,12 +440,153 @@ export class Hub extends DurableObject {
       return json({ ok: true });
     }
 
+    mm = /^\/fatwa\/(\d+)$/.exec(p);
+    if (mm && m === 'DELETE') {
+      if (!this.canAnswer(me)) return no('للشيخ ومن يأذن له.', 403);
+      this.sql.exec('DELETE FROM fatwa WHERE id=?', +mm[1]);
+      this.sql.exec('UPDATE q SET pub=NULL WHERE pub=?', +mm[1]);
+      this.bump();
+      return json({ ok: true });
+    }
+
+    // the durar: written, or taken from a page of a book
+    if (p === '/durra' && m === 'POST') {
+      if (!this.can(me, 'durar')) return no('نشر الدرر للشيخ ومن يأذن له.', 403);
+      const t = clean(body.t, 4000), h = clean(body.h, 120), book = clean(body.book, 20), page = Math.max(0, Math.min(5000, parseInt(body.page) || 0));
+      if (t.length < 3) return no('اكتب الدرّة أولًا.');
+      if (book && !this.known(book)) return no('الكتاب غير موجود.', 404);
+      let id = parseInt(body.id) || 0;
+      const old = id ? this.one('SELECT at FROM durra WHERE id=?', id) : null;
+      if (!id) id = Math.max(OWN, this.one('SELECT COALESCE(MAX(id),0) n FROM durra').n) + 1;
+      this.sql.exec(`INSERT INTO durra(id,h,t,book,page,by,at,upd) VALUES(?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET h=excluded.h, t=excluded.t, book=excluded.book, page=excluded.page, hidden=0, upd=excluded.upd`, id, h, t, book, book ? page : 0, me.id, old ? old.at : now, now);
+      this.bump();
+      if (!body.id && body.tell !== false) this.tell('durra', 'درّة جديدة من الشيخ', h || (t.length > 90 ? t.slice(0, 90) + '…' : t), 'd/' + id);
+      return json({ ok: true, id });
+    }
+    mm = /^\/durra\/(\d+)$/.exec(p);
+    if (mm && m === 'DELETE') {
+      if (!this.can(me, 'durar')) return no('للشيخ ومن يأذن له.', 403);
+      const id = +mm[1];
+      // one that came with the app cannot be erased from the phones, so it is hidden on all of them
+      if (id > OWN) this.sql.exec('DELETE FROM durra WHERE id=?', id);
+      else this.sql.exec("INSERT INTO durra(id,t,hidden,by,at,upd) VALUES(?,'',1,?,?,?) ON CONFLICT(id) DO UPDATE SET hidden=1, upd=excluded.upd", id, me.id, now, now);
+      this.sql.exec('DELETE FROM news WHERE ref=?', 'd/' + id);
+      this.bump();
+      return json({ ok: true });
+    }
+
+    // the books: added, and brought in new editions, all in one place
+    if (p.startsWith('/shelf')) {
+      if (!this.can(me, 'books')) return no('إضافة الكتب للشيخ ومن يأذن له.', 403);
+      if (p === '/shelf' && m === 'GET') return json(this.library(true));
+      if (p === '/shelf/up' && m === 'POST') {
+        // the leave to bring one file: the store asks for it with every part
+        if (!this.allow('up:' + me.id, 60)) return no('ملفات كثيرة اليوم. حاول غدًا.', 429);
+        const id = rand(10);
+        this.sql.exec('DELETE FROM up WHERE at<?', now - 2 * DAY);
+        this.sql.exec('INSERT INTO up(id,by,at) VALUES(?,?,?)', id, me.id, now);
+        return json({ id });
+      }
+      if (p === '/shelf/leave' && m === 'GET') return this.one('SELECT 1 x FROM up WHERE id=? AND by=?', clean(url.searchParams.get('id'), 40), me.id) ? json({ ok: true }) : no('انتهى إذن الرفع. ابدأ من جديد.', 403);
+      if (p === '/shelf' && m === 'POST') {
+        const file = clean(body.file, 40);
+        if (!/^[0-9a-f]{20}$/.test(file) || !this.one('SELECT 1 x FROM up WHERE id=? AND by=?', file, me.id)) return no('ملف الكتاب لم يصل. ارفعه من جديد.');
+        const o = await this.env.BOOKS.head(`s/${file}.pdf`);
+        if (!o) return no('ملف الكتاب لم يصل كاملًا. ارفعه من جديد.');
+        const cover = (await this.env.BOOKS.head(`s/${file}.jpg`)) ? 's/' + file : '';
+        const n = Math.max(1, Math.min(5000, parseInt(body.n) || 1)), label = clean(body.label, 60), note = clean(body.note, 1000);
+        let id = clean(body.book, 20), title;
+        if (id) {
+          // a new edition of a book that is there: the one before it is kept, hidden until the sheikh shows it
+          if (!this.known(id)) return no('الكتاب غير موجود.', 404);
+          title = this.nameOf(id) || clean(body.t, 160);
+          if (Object.hasOwn(books, id) && !this.one('SELECT 1 x FROM ed WHERE book=?', id))
+            this.sql.exec("INSERT INTO ed(book,label,file,n,z,cur,shown,by,at) VALUES(?,'النسخة الأولى في التطبيق',?,?,?,1,0,?,?)", id, 'b/' + id, Math.max(0, parseInt(body.was) || 0), books[id][0], me.id, 0);
+          this.sql.exec('UPDATE ed SET cur=0 WHERE book=?', id);
+          this.sql.exec('UPDATE book SET upd=? WHERE id=?', now, id);
+        } else {
+          title = clean(body.t, 160);
+          if (title.length < 2) return no('اكتب اسم الكتاب.');
+          id = 's' + rand(4);
+          this.sql.exec('INSERT INTO book(id,t,s,c,by,at,upd) VALUES(?,?,?,?,?,?,?)', id, title, clean(body.s, 200), SECTIONS.includes(body.c) ? body.c : 'متفرقات', me.id, now, now);
+        }
+        this.sql.exec('INSERT INTO ed(book,label,note,file,cover,n,z,cur,shown,by,at) VALUES(?,?,?,?,?,?,?,1,1,?,?)', id, label, note, 's/' + file, cover, n, o.size, me.id, now);
+        this.sql.exec('DELETE FROM up WHERE id=?', file);
+        this.bump();
+        if (body.tell !== false) this.tell(body.book ? 'edition' : 'book', body.book ? 'نسخة جديدة منقّحة' : 'كتاب جديد للشيخ', title, 'k/' + id);
+        return json({ ok: true, id });
+      }
+      mm = /^\/shelf\/ed\/(\d+)$/.exec(p);
+      if (mm) {
+        const e = this.one('SELECT * FROM ed WHERE id=?', +mm[1]);
+        if (!e) return no('النسخة غير موجودة.', 404);
+        if (m === 'PUT') {
+          if (body.cur) {
+            this.sql.exec('UPDATE ed SET cur=0 WHERE book=?', e.book);
+            this.sql.exec('UPDATE ed SET cur=1 WHERE id=?', e.id);
+          }
+          if ('shown' in body) this.sql.exec('UPDATE ed SET shown=? WHERE id=?', body.shown ? 1 : 0, e.id);
+          if ('label' in body) this.sql.exec('UPDATE ed SET label=? WHERE id=?', clean(body.label, 60), e.id);
+          if ('note' in body) this.sql.exec('UPDATE ed SET note=? WHERE id=?', clean(body.note, 1000), e.id);
+          this.bump();
+          return json({ ok: true });
+        }
+        if (m === 'DELETE') {
+          if (e.cur) return no('هذه هي النسخة المعروضة الآن. اجعل غيرها المعروضة أولًا.');
+          if (!e.file.startsWith('s/')) return no('النسخة الأولى لا تُحذف، ويمكنك إخفاؤها.');
+          this.sql.exec('DELETE FROM ed WHERE id=?', e.id);
+          await this.env.BOOKS.delete([e.file + '.pdf', e.file + '.jpg']);
+          this.bump();
+          return json({ ok: true });
+        }
+      }
+      mm = /^\/shelf\/([bs][0-9a-f]{2,8})$/.exec(p);
+      if (mm) {
+        const id = mm[1], b = this.one('SELECT * FROM book WHERE id=?', id);
+        if (!b && !Object.hasOwn(books, id)) return no('الكتاب غير موجود.', 404);
+        if (m === 'PUT') {
+          const t = clean(body.t ?? (b ? b.t : ''), 160);
+          if (t.length < 2) return no('اكتب اسم الكتاب.');
+          const s = clean(body.s ?? (b ? b.s : ''), 200), c = SECTIONS.includes(body.c) ? body.c : b ? b.c : 'متفرقات', shown = 'shown' in body ? (body.shown ? 1 : 0) : b ? b.shown : 1;
+          this.sql.exec(`INSERT INTO book(id,t,s,c,own,shown,by,at,upd) VALUES(?,?,?,?,0,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET t=excluded.t, s=excluded.s, c=excluded.c, shown=excluded.shown, upd=excluded.upd`, id, t, s, c, shown, me.id, now, now);
+          this.bump();
+          return json({ ok: true });
+        }
+        if (m === 'DELETE') {
+          if (!b || !b.own) return no('كتب التطبيق الأولى لا تُحذف، ويمكنك إخفاؤها.');
+          const files = this.all('SELECT file FROM ed WHERE book=?', id).flatMap((e) => [e.file + '.pdf', e.file + '.jpg']);
+          this.sql.exec('DELETE FROM ed WHERE book=?', id);
+          this.sql.exec('DELETE FROM likes WHERE book=?', id);
+          this.sql.exec('DELETE FROM news WHERE ref=?', 'k/' + id);
+          this.sql.exec("UPDATE durra SET book='', page=0 WHERE book=?", id);
+          this.sql.exec('DELETE FROM book WHERE id=?', id);
+          if (files.length) await this.env.BOOKS.delete(files);
+          this.bump();
+          return json({ ok: true });
+        }
+      }
+      return no('غير موجود.', 404);
+    }
+
     // from here: the developer and the sheikh
     if (!boss) return no('هذه الصفحة للمطوّر والشيخ.', 403);
     if (p === '/config' && m === 'PUT') {
       if ('ask' in body) this.set('ask', !!body.ask);
       if ('tone' in body) this.set('tone', body.tone == null ? null : Math.max(0, Math.min(40, parseInt(body.tone) || 0)));
+      if ('limit' in body) this.set('limit', Math.max(1, Math.min(50, parseInt(body.limit) || 5)));
+      if ('word' in body) this.set('word', clean(body.word, 400));
       return json({ config: this.config() });
+    }
+    // a word from the sheikh to every phone
+    if (p === '/tell' && m === 'POST') {
+      const title = clean(body.title, 80), t = clean(body.text, 400);
+      if (title.length < 2) return no('اكتب عنوان الإشعار.');
+      if (!this.allow('tell', 10)) return no('أُرسلت 10 إشعارات اليوم، وهذا حدّ اليوم.', 429);
+      this.tell('word', title, t, '');
+      this.bump();
+      return json({ ok: true, push: !!this.env.FCM_SA });
     }
     if (p === '/stats' && m === 'GET') {
       const d0 = Math.floor(now / DAY) * DAY;
@@ -298,6 +596,7 @@ export class Hub extends DurableObject {
         week: n('SELECT COUNT(*) n FROM acct WHERE seen>=?', now - 7 * DAY), q: n('SELECT COUNT(*) n FROM q'), open: n('SELECT COUNT(*) n FROM q WHERE ans_at IS NULL'),
         answered: n('SELECT COUNT(*) n FROM q WHERE ans_at IS NOT NULL'), qToday: n('SELECT COUNT(*) n FROM q WHERE at>=?', d0),
         staff: n("SELECT COUNT(*) n FROM acct WHERE role IN ('sheikh','mod')"), blocked: n('SELECT COUNT(*) n FROM acct WHERE blocked=1'),
+        likes: n('SELECT COUNT(*) n FROM likes'), durar: n('SELECT COUNT(*) n FROM durra WHERE hidden=0'), books: n('SELECT COUNT(*) n FROM book WHERE own=1'), push: !!this.env.FCM_SA,
       });
     }
     if (p === '/staff' && m === 'GET') {

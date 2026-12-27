@@ -6,11 +6,15 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/content.dart';
+import '../services/account.dart';
+import '../services/live.dart';
 import '../services/store.dart';
 import 'book_page.dart';
 import 'book_reader.dart';
+import 'covers.dart';
 import 'kit.dart';
 import 'posts.dart';
+import 'quote.dart';
 import 'reader.dart';
 
 Future<void> openLink(BuildContext c, String url) async {
@@ -20,6 +24,61 @@ Future<void> openLink(BuildContext c, String url) async {
   } catch (_) {
     if (c.mounted) toast(c, 'تعذّر فتح الرابط.', bad: true);
   }
+}
+
+/// Opens the phone's own sharing sheet. The iPhone asks where on the screen it rises from, and without that it
+/// does not open at all, so the place of the pressed button is always given.
+Future<void> shareIt(BuildContext c, String text) async {
+  Rect? from;
+  final box = c.findRenderObject();
+  if (box is RenderBox && box.hasSize && box.size.width > 0) {
+    from = box.localToGlobal(Offset.zero) & box.size;
+    final screen = Offset.zero & MediaQuery.of(c).size;
+    from = from.overlaps(screen) ? from.intersect(screen) : null;
+  }
+  from ??= Rect.fromCenter(center: MediaQuery.of(c).size.center(Offset.zero), width: 40, height: 40);
+  try {
+    await SharePlus.instance.share(ShareParams(text: text, sharePositionOrigin: from));
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (c.mounted) toast(c, 'نُسخ النص، فالصقه حيث شئت');
+  }
+}
+
+/// The links that are sent: under the sheikh's own address, or the free one when his does not answer.
+String linkOfBook(Book b, {int page = 0}) => '${Live.I.site}/k/${b.id}${page > 1 ? '/$page' : ''}';
+String linkOfPost(Post p) => '${Live.I.site}/d/${p.id}';
+String shareBook(Book b) => '${b.title}${b.sub.isEmpty ? '' : '\n${b.sub}'}\nتأليف الشيخ فيصل بن عبده قائد الحاشدي\n\n${linkOfBook(b)}';
+
+/// Opens what a shared link or a notice speaks of: «k/b05/12» a book and its page, «d/10000001» a durra.
+Future<bool> openRef(BuildContext c, String ref) async {
+  final p = ref.split('/').where((x) => x.isNotEmpty).toList();
+  if (p.length < 2) return false;
+  if (p[0] == 'k') {
+    var b = Content.I.byId[p[1]];
+    if (b == null) {
+      await Live.I.refresh();
+      b = Content.I.byId[p[1]];
+    }
+    if (b == null || !c.mounted) return false;
+    final at = p.length > 2 ? int.tryParse(p[2]) ?? 0 : 0;
+    openBook(c, b);
+    if (at > 1) readBook(c, b, page: at);
+    return true;
+  }
+  if (p[0] == 'd') {
+    final id = int.tryParse(p[1]);
+    Post? find() => Content.I.posts.where((x) => x.id == id).firstOrNull;
+    var d = find();
+    if (d == null) {
+      await Live.I.refresh();
+      d = find();
+    }
+    if (d == null || !c.mounted) return false;
+    openPost(c, d);
+    return true;
+  }
+  return false;
 }
 
 Future<void> push(BuildContext c, Widget page) => Navigator.of(c).push<void>(MaterialPageRoute(builder: (_) => page));
@@ -164,7 +223,7 @@ const kAppName = 'الشيخ فيصل الحاشدي';
 /// The colour and the sign of each section of the books.
 (IconData, Color) lookOf(String cat) => switch (cat) {
       'العقيدة والمنهج' => (CupertinoIcons.shield_lefthalf_fill, const Color(0xFF7A4B2A)),
-      'السيرة والحديث' => (CupertinoIcons.moon_stars_fill, const Color(0xFF2F6B5E)),
+      'السيرة والحديث' => (CupertinoIcons.moon_fill, const Color(0xFF2F6B5E)),
       'الفقه والعبادات' => (CupertinoIcons.compass_fill, const Color(0xFF2C5E8C)),
       'القرآن وحفظه' => (CupertinoIcons.book_fill, const Color(0xFF1F6F54)),
       'الخطب والمواعظ' => (CupertinoIcons.mic_fill, const Color(0xFF8C2F39)),
@@ -202,7 +261,9 @@ class BookCover extends StatelessWidget {
       child: ClipRRect(
         borderRadius: r,
         child: Stack(fit: StackFit.expand, children: [
-          if (img != null)
+          if (b != null && b!.coverUrl.isNotEmpty)
+            NetCover(b!.coverUrl, orElse: _Drawn(b, width))
+          else if (img != null)
             Image.asset(img, fit: BoxFit.cover, alignment: Alignment.topCenter, filterQuality: FilterQuality.medium, errorBuilder: (_, __, ___) => _Drawn(b, width))
           else
             _Drawn(b, width),
@@ -349,13 +410,111 @@ class ShelfBook extends StatelessWidget {
           child: SizedBox(
             width: width,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              BookCover(b, width: width),
+              Stack(children: [
+                BookCover(b, width: width),
+                Positioned(left: 6, bottom: 6, child: LikePill(b)),
+                if (b.at > DateTime.now().millisecondsSinceEpoch - 21 * 86400000) const Positioned(right: 8, top: 8, child: NewMark()),
+              ]),
               const SizedBox(height: 12),
               Text(b.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.45)),
             ]),
           ),
         ),
       );
+}
+
+/// «جديد» on a book the sheikh added in the last weeks.
+class NewMark extends StatelessWidget {
+  const NewMark({super.key});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: const Color(0xFF2E8B63), borderRadius: BorderRadius.circular(10)),
+        child: const Text('جديد', textScaler: TextScaler.noScaling, style: TextStyle(color: Colors.white, fontSize: 11, height: 1.5, fontWeight: FontWeight.w800)),
+      );
+}
+
+/// The heart on a book: how many liked it, and one press to like it or take that back.
+class LikePill extends StatelessWidget {
+  final Book b;
+  final bool big;
+  const LikePill(this.b, {super.key, this.big = false});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Live.I,
+        builder: (context, _) {
+          final on = Live.I.mine.contains(b.id), n = Live.I.likesOf(b.id);
+          final dark = isDark(context);
+          return Semantics(
+            button: true,
+            label: on ? 'أعجبك هذا الكتاب، عدد المعجبين $n' : 'أعجبني، عدد المعجبين $n',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () async {
+                HapticFeedback.lightImpact();
+                final e = await Live.I.toggleLike(b.id);
+                if (e != null && context.mounted) toast(context, e, bad: true);
+              },
+              child: Padding(
+                padding: EdgeInsets.all(big ? 0 : 2),
+                child: Container(
+                  height: big ? 38 : 28,
+                  padding: EdgeInsets.symmetric(horizontal: big ? 14 : 8),
+                  decoration: BoxDecoration(
+                    color: big ? (dark ? const Color(0xFF1C1C1E) : Colors.white) : const Color(0xB3141210),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (w, a) => ScaleTransition(scale: a, child: w),
+                      child: Icon(on ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                          key: ValueKey(on), size: big ? 20 : 15, color: on ? const Color(0xFFFF4D5E) : (big ? mutedOf(context) : Colors.white)),
+                    ),
+                    if (n > 0 || big) ...[
+                      SizedBox(width: big ? 7 : 4),
+                      Text(big && n == 0 ? 'أعجبني' : '$n',
+                          textScaler: big ? null : TextScaler.noScaling,
+                          style: TextStyle(fontSize: big ? 15 : 12.5, height: 1.2, fontWeight: FontWeight.w800, color: big ? inkOf(context) : Colors.white)),
+                    ],
+                  ]),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+}
+
+/// Under a durra: the book it was taken from. One press opens the very page.
+class FromBook extends StatelessWidget {
+  final Book b;
+  final int page;
+  const FromBook(this.b, this.page, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final tone = toneOf(context);
+    return Pulse(
+      low: 0.95,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          page > 0 ? readBook(context, b, page: page) : openBook(context, b);
+        },
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+          decoration: BoxDecoration(gradient: toneGrad(context, alpha: isDark(context) ? 0.2 : 0.1), borderRadius: BorderRadius.circular(20)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(CupertinoIcons.book_fill, size: 15, color: tone),
+            const SizedBox(width: 7),
+            Flexible(child: Text(page > 0 ? '${b.title} · ص $page' : b.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.8, height: 1.5, fontWeight: FontWeight.w800, color: tone))),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 /// A book as a row in a list.
@@ -392,7 +551,13 @@ String shareOf(Post p) {
   final b = StringBuffer();
   if (p.head.isNotEmpty) b.writeln(p.head);
   b.writeln(p.text);
-  if (p.own) b.writeln('\nالشيخ فيصل الحاشدي');
+  final book = Content.I.byId[p.book];
+  if (book != null) {
+    b.writeln('\nمن كتاب «${book.title}»${p.page > 0 ? '، صفحة ${p.page}' : ''}');
+    if (p.own) b.writeln('للشيخ فيصل الحاشدي');
+  } else if (p.own) {
+    b.writeln('\nالشيخ فيصل الحاشدي');
+  }
   return b.toString().trim();
 }
 
@@ -403,17 +568,18 @@ class PostActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final on = Store.I.favPosts.contains(p.id);
-    Widget btn(IconData i, String tip, VoidCallback f, {Color? color}) => Padding(
+    Widget btn(IconData i, String tip, void Function(BuildContext c) f, {Color? color}) => Padding(
           padding: const EdgeInsetsDirectional.only(start: 6),
           child: Tooltip(
             message: tip,
             child: Pulse(
               low: 0.86,
-              child: InkWell(
+              child: Builder(
+                builder: (at) => InkWell(
                 customBorder: const CircleBorder(),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  f();
+                  f(at);
                 },
                 child: Container(
                   width: 38,
@@ -421,20 +587,21 @@ class PostActions extends StatelessWidget {
                   decoration: BoxDecoration(shape: BoxShape.circle, color: isDark(context) ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFF2F2F7)),
                   child: Icon(i, size: 18, color: color ?? inkOf(context).withValues(alpha: 0.78)),
                 ),
-              ),
+              )),
             ),
           ),
         );
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      btn(on ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark, on ? 'محفوظ' : 'حفظ', () {
+      btn(on ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark, on ? 'محفوظ' : 'حفظ', (_) {
         final now = Store.I.togglePost(p.id);
         toast(context, now ? 'حُفظ في محفوظاتي' : 'أزيل من محفوظاتي');
       }, color: on ? toneOf(context) : null),
-      btn(CupertinoIcons.doc_on_doc, 'نسخ', () {
+      btn(CupertinoIcons.doc_on_doc, 'نسخ', (_) {
         Clipboard.setData(ClipboardData(text: shareOf(p)));
         toast(context, 'نُسخ النص');
       }),
-      btn(CupertinoIcons.share, 'مشاركة', () => Share.share(shareOf(p))),
+      btn(CupertinoIcons.share, 'مشاركة', (at) => shareIt(at, p.short ? '${shareOf(p)}\n\n${linkOfPost(p)}' : '${shareOf(p)}\n\n${Live.I.site}')),
+      if (p.short && Account.I.can('durar')) btn(CupertinoIcons.ellipsis, 'تعديل أو حذف', (at) => staffPost(at, p)),
     ]);
   }
 }
@@ -446,7 +613,6 @@ class PearlCard extends StatelessWidget {
   const PearlCard(this.p, {super.key, this.lines});
   @override
   Widget build(BuildContext context) {
-    final tone = toneOf(context);
     final book = Content.I.byId[p.book];
     return Sheet(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
@@ -471,16 +637,12 @@ class PearlCard extends StatelessWidget {
         const SizedBox(height: 10),
         Row(children: [
           Expanded(
-            child: book == null
-                ? Text(p.own ? 'الشيخ فيصل الحاشدي' : 'من قناة الشيخ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: mutedOf(context)))
-                : GestureDetector(
-                    onTap: () => openBook(context, book),
-                    child: Row(children: [
-                      Icon(CupertinoIcons.book_fill, size: 14, color: tone),
-                      const SizedBox(width: 6),
-                      Flexible(child: Text('من كتاب «${book.title}»', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tone))),
-                    ]),
-                  ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: book == null
+                  ? Text(p.own ? 'الشيخ فيصل الحاشدي' : 'من قناة الشيخ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: mutedOf(context)))
+                  : FromBook(book, p.page),
+            ),
           ),
           PostActions(p),
         ]),

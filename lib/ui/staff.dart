@@ -1,15 +1,17 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../data/content.dart';
 import '../services/account.dart';
+import '../services/live.dart';
 import '../services/mail.dart';
 import '../services/store.dart';
 import 'kit.dart';
 import 'mail.dart';
 import 'parts.dart';
+import 'quote.dart';
+import 'shelf_edit.dart';
 
 /// «حسابي»: the reader's number and name, the place of an invitation's code, and deleting the account.
 class AccountPage extends StatefulWidget {
@@ -104,7 +106,7 @@ class _AccountPageState extends State<AccountPage> {
                         toast(context, 'نُسخ رقم الحساب');
                       },
                     ),
-                  GroupTile(icon: CupertinoIcons.person_fill, title: 'الاسم', subtitle: a.name.isEmpty ? 'لم تكتب اسمًا' : a.name, onTap: _busy ? null : _name),
+                  GroupTile(icon: CupertinoIcons.tag_fill, title: 'الاسم', subtitle: a.name.isEmpty ? 'لم تكتب اسمًا' : a.name, onTap: _busy ? null : _name),
                   GroupTile(
                     icon: CupertinoIcons.envelope_fill,
                     title: 'الدخول بالبريد',
@@ -121,6 +123,62 @@ class _AccountPageState extends State<AccountPage> {
             );
           },
         ),
+      );
+}
+
+String roomName() => Account.I.isDev ? 'خانة المطوّر' : (Account.I.isSheikh ? 'خانة الشيخ' : 'خانة المشرف');
+
+/// What fifteen touches open for one the app does not know yet: he says who he is by his e-mail, or by the
+/// invitation he was sent, and then his room opens.
+class StaffDoor extends StatefulWidget {
+  const StaffDoor({super.key});
+  @override
+  State<StaffDoor> createState() => _StaffDoorState();
+}
+
+class _StaffDoorState extends State<StaffDoor> {
+  bool _busy = false;
+  void _seen() {
+    if (!mounted || !Account.I.isStaff) return;
+    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
+  }
+
+  Future<void> _code() async {
+    final c = await askText(context, 'رمز الدعوة', hint: 'الصق الرمز أو الرابط هنا');
+    if (c == null || c.isEmpty || !mounted) return;
+    setState(() => _busy = true);
+    final e = await Account.I.join(c);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (e != null) toast(context, e, bad: true);
+    _seen();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('خانة الشيخ والمشرفين')),
+        body: ListView(padding: EdgeInsets.only(top: 14, bottom: barRoom(context) + 150), children: [
+          const Center(child: IconSquare(Icons.key_rounded, color: Color(0xFF8A5E24), size: 66)),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 34),
+            child: Text('هذه الخانة للشيخ ومن يأذن له.\nعرّف بنفسك مرة واحدة، ثم تُفتح لك دائمًا.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15.5, height: 1.9, fontWeight: FontWeight.w600, color: inkOf(context))),
+          ),
+          const SizedBox(height: 10),
+          GroupCard(children: [
+            GroupTile(icon: CupertinoIcons.ticket_fill, title: 'لديّ دعوة', subtitle: 'الصق الرابط الذي وصلك، وتُفتح الخانة', onTap: _busy ? null : _code),
+            GroupTile(
+                icon: CupertinoIcons.envelope_fill,
+                title: 'الدخول بالبريد',
+                subtitle: 'بالبريد الذي أُضفت به',
+                onTap: () async {
+                  await push(context, const MailPage(forStaff: true));
+                  if (!context.mounted) return;
+                  if (Mail.I.linked && !Account.I.isStaff) toast(context, 'هذا البريد ليس من أهل الإشراف. اطلب من المطوّر إضافته.', bad: true);
+                  _seen();
+                }),
+          ]),
+        ]),
       );
 }
 
@@ -146,6 +204,7 @@ class _StaffPanelState extends State<StaffPanel> {
 
   Future<void> _load() async {
     final a = Account.I;
+    if (!a.isBoss) return;
     final r = await Future.wait([a.call('GET', '/stats'), a.call('GET', '/staff'), a.call('GET', '/invites')]);
     if (!mounted) return;
     setState(() {
@@ -171,7 +230,9 @@ class _StaffPanelState extends State<StaffPanel> {
       : 'دعوة للإشراف في تطبيق «$kAppName»\n\nافتح الرابط وانسخ الرمز، ثم في التطبيق: المزيد، ثم حسابي، ثم «لديّ رمز دعوة».\n\n$link\n\nالدعوة لشخص واحد، وتنتهي بعد استعمالها.';
 
   Future<void> _invite(String role) async {
-    final r = await Account.I.call('POST', '/invites', {'role': role, 'perms': ['ask']});
+    final perms = role == 'mod' ? await _leaves(const ['ask']) : const <String>[];
+    if (perms == null || !mounted) return;
+    final r = await Account.I.call('POST', '/invites', {'role': role, 'perms': perms});
     if (!mounted) return;
     if (!r.ok) {
       toast(context, r.error!, bad: true);
@@ -179,6 +240,43 @@ class _StaffPanelState extends State<StaffPanel> {
     }
     _load();
     _showInvite(role, '${r.data!['link']}');
+  }
+
+  /// What a supervisor is allowed: chosen before he is added, and changed whenever the sheikh likes.
+  Future<List<String>?> _leaves(List<String> now) {
+    final on = {...now};
+    return showModalBottomSheet<List<String>>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 20, 4, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('ماذا يُؤذن له؟', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+              GroupCard(children: [
+                for (final p in kLeaves)
+                  GroupTile(icon: p.$2, title: p.$3, subtitle: p.$4, trailing: Switch.adaptive(value: on.contains(p.$1), onChanged: (v) => set(() => v ? on.add(p.$1) : on.remove(p.$1)))),
+              ]),
+              Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: SoftButton(label: 'تم', onTap: () => Navigator.pop(ctx, on.toList()))),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _word() async {
+    final t = await askText(context, 'عنوان الإشعار', hint: 'مثل: محاضرة الليلة');
+    if (t == null || t.length < 2 || !mounted) return;
+    final b = await askText(context, 'نص الإشعار', lines: 4, hint: 'إن شئت');
+    if (b == null || !mounted) return;
+    if (!await confirm(context, 'إرسال للجميع', '«$t»${b.isEmpty ? '' : '\n$b'}', yes: 'أرسل')) return;
+    final r = await Account.I.call('POST', '/tell', {'title': t, 'text': b});
+    await Live.I.refresh();
+    if (!mounted) return;
+    toast(context, r.ok ? (r.data!['push'] == true ? 'أُرسل للجميع' : 'ظهر في «الجديد» داخل التطبيق') : r.error!, bad: !r.ok);
   }
 
   void _showInvite(String role, String link) {
@@ -200,7 +298,7 @@ class _StaffPanelState extends State<StaffPanel> {
             ),
             const SizedBox(height: 14),
             Row(children: [
-              Expanded(child: SoftButton(label: 'مشاركة', icon: CupertinoIcons.share, onTap: () => Share.share(_words(role, link)))),
+              Expanded(child: Builder(builder: (at) => SoftButton(label: 'مشاركة', icon: CupertinoIcons.share, onTap: () => shareIt(at, _words(role, link))))),
               const SizedBox(width: 10),
               Expanded(
                 child: SoftButton(
@@ -225,7 +323,9 @@ class _StaffPanelState extends State<StaffPanel> {
     final n = await askText(context, 'إضافة مشرف برقم حسابه', hint: 'رقم الحساب من 7 أرقام', type: TextInputType.number);
     final id = int.tryParse((n ?? '').trim());
     if (id == null || !mounted) return;
-    await _do(Account.I.call('POST', '/staff', {'id': id, 'role': 'mod', 'perms': ['ask']}), done: 'أُضيف مشرفًا');
+    final perms = await _leaves(const ['ask']);
+    if (perms == null || !mounted) return;
+    await _do(Account.I.call('POST', '/staff', {'id': id, 'role': 'mod', 'perms': perms}), done: 'أُضيف مشرفًا');
   }
 
   /// Adds the sheikh or a supervisor by his e-mail: he takes his place the moment he signs in with it.
@@ -233,7 +333,9 @@ class _StaffPanelState extends State<StaffPanel> {
     final n = await askText(context, role == 'sheikh' ? 'إضافة الشيخ ببريده' : 'إضافة مشرف ببريده', hint: 'name@example.com', type: TextInputType.emailAddress);
     final mail = (n ?? '').trim();
     if (mail.isEmpty || !mounted) return;
-    final r = await Account.I.call('POST', '/staff', {'email': mail, 'role': role, 'perms': ['ask']});
+    final perms = role == 'mod' ? await _leaves(const ['ask']) : const <String>[];
+    if (perms == null || !mounted) return;
+    final r = await Account.I.call('POST', '/staff', {'email': mail, 'role': role, 'perms': perms});
     if (!mounted) return;
     toast(context, r.ok ? (r.data!['pending'] == true ? 'أُضيف. يأخذ صفته حين يسجّل الدخول بهذا البريد.' : 'أُضيف') : r.error!, bad: !r.ok);
     _load();
@@ -246,12 +348,14 @@ class _StaffPanelState extends State<StaffPanel> {
     final perms = [for (final x in (p['perms'] as List? ?? const [])) '$x'];
     final name = '${p['name']}'.isEmpty ? 'بلا اسم' : '${p['name']}';
     final pick = await showGlassMenuFrom<String>(context, [
-      if (role == 'mod') MenuItem('ask', perms.contains('ask') ? 'امنعه من الجواب عن الأسئلة' : 'ائذن له بالجواب عن الأسئلة', CupertinoIcons.chat_bubble_text),
-      MenuItem('out', role == 'sheikh' ? 'أزل صفة الشيخ عن هذا الحساب' : 'أزله من الإشراف', CupertinoIcons.person_badge_minus, kRed),
+      if (role == 'mod') const MenuItem('ask', 'ما يُؤذن له فيه', CupertinoIcons.checkmark_shield),
+      MenuItem('out', role == 'sheikh' ? 'أزل صفة الشيخ عن هذا الحساب' : 'أزله من الإشراف', CupertinoIcons.minus_circle, kRed),
     ]);
     if (pick == null || !mounted) return;
     if (pick == 'ask') {
-      await _do(a.call('POST', '/staff', {'id': p['id'], 'role': 'mod', 'perms': perms.contains('ask') ? <String>[] : ['ask']}));
+      final now = await _leaves(perms);
+      if (now == null || !mounted) return;
+      await _do(a.call('POST', '/staff', {'id': p['id'], 'role': 'mod', 'perms': now}), done: 'حُفظ');
     } else if (await confirm(context, 'إزالة $name', role == 'sheikh' ? 'يعود حسابًا عاديًّا، ولا يرى الأسئلة بعدها.' : 'يعود حسابًا عاديًّا.', yes: 'إزالة', danger: true)) {
       await _do(a.call('POST', '/staff', {'id': p['id'], 'role': ''}), done: 'أُزيل');
     }
@@ -264,6 +368,24 @@ class _StaffPanelState extends State<StaffPanel> {
     if (!mounted) return;
     final ms = DateTime.now().difference(t).inMilliseconds;
     setState(() => _store = r.ok ? 'يعمل · ${r.data!['stored']} من ${r.data!['books']} كتابًا · ${(ms / 1000).toStringAsFixed(1)} ث' : 'لا يجيب');
+  }
+
+  /// Everything that is published, in one place.
+  Widget _publish(BuildContext context) {
+    final a = Account.I;
+    final book = a.can('books'), durra = a.can('durar');
+    if (!book && !durra) return const SizedBox.shrink();
+    return GroupCard(title: 'النشر', children: [
+      if (book) GroupTile(icon: CupertinoIcons.plus_circle_fill, title: 'أضف كتابًا', subtitle: 'من جوالك، ويصل إشعار للجميع', onTap: () => push(context, const AddBook())),
+      if (book) GroupTile(icon: CupertinoIcons.square_stack_3d_up_fill, title: 'كتب الشيخ ونسخها', subtitle: 'نسخة منقّحة، وإظهار القديمة أو إخفاؤها', onTap: () => push(context, const ShelfRoom())),
+      if (durra)
+        GroupTile(
+            icon: CupertinoIcons.quote_bubble_fill,
+            title: 'اكتب درّة',
+            subtitle: 'أو افتح كتابًا واضغط علامة الاقتباس أسفل الصفحة',
+            onTap: () => Navigator.of(context).push<bool>(MaterialPageRoute(settings: const RouteSettings(name: 'reader'), builder: (_) => const DurraEditor(forAll: true)))),
+      if (a.isBoss) GroupTile(icon: CupertinoIcons.bell_fill, title: 'أرسل إشعارًا للجميع', subtitle: 'درس، أو تنبيه، أو موعد', onTap: _word),
+    ]);
   }
 
   String _n(String k) => _stats == null ? '…' : '${_stats![k] ?? 0}';
@@ -311,7 +433,7 @@ class _StaffPanelState extends State<StaffPanel> {
                       Text(
                           [
                             if (p['email'] != null) '${p['email']}' else 'رقم ${p['id']}',
-                            if (p['role'] == 'mod') perms.contains('ask') ? 'يجيب عن الأسئلة' : 'لا يجيب عن الأسئلة',
+                            if (p['role'] == 'mod') perms.isEmpty ? 'بلا إذن بعد' : [for (final l in kLeaves) if (perms.contains(l.$1)) l.$3].join('، '),
                             if (p['seen'] != null) 'آخر دخول ${whenOf((p['seen'] as num).toInt())}',
                           ].join(' · '),
                           style: TextStyle(fontSize: 12.5, height: 1.6, color: mutedOf(context))),
@@ -324,14 +446,20 @@ class _StaffPanelState extends State<StaffPanel> {
           }
 
           return Scaffold(
-            appBar: AppBar(title: Text(dev ? 'خانة المطوّر' : 'لوحة الشيخ'), actions: [TopAction(CupertinoIcons.refresh, tip: 'تحديث', onTap: _load), const SizedBox(width: 12)]),
-            body: !a.isBoss
-                ? const Nothing(CupertinoIcons.lock, 'هذه الصفحة للمطوّر والشيخ')
-                : ListView(
+            appBar: AppBar(title: Text(roomName()), actions: [if (a.isBoss) TopAction(CupertinoIcons.refresh, tip: 'تحديث', onTap: _load), const SizedBox(width: 12)]),
+            body: !a.isStaff
+                ? const Nothing(CupertinoIcons.lock, 'هذه الصفحة للشيخ ومن يأذن له')
+                : !a.isBoss
+                    ? ListView(padding: EdgeInsets.only(top: 4, bottom: barRoom(context) + 150), children: [
+                        _publish(context),
+                        if (a.perms.isEmpty) const Padding(padding: EdgeInsets.only(top: 60), child: Nothing(CupertinoIcons.lock, 'لم يُؤذن لك في شيء بعد')),
+                      ])
+                    : ListView(
                     padding: EdgeInsets.only(top: 4, bottom: barRoom(context) + 150),
                     children: [
                       if (_error != null && _stats == null) Padding(padding: const EdgeInsets.all(20), child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: mutedOf(context), fontWeight: FontWeight.w600))),
-                      // the figures first, in green, as in the other apps
+                      _publish(context),
+                      // the figures, in green, as in the other apps
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                         child: Container(
@@ -361,7 +489,15 @@ class _StaffPanelState extends State<StaffPanel> {
                               _Fig(_n('q'), 'كل الأسئلة'),
                             ]),
                             const SizedBox(height: 10),
-                            Text('الحساب يُنشأ لمن يرسل سؤالًا أو يدخل بدعوة، فالأرقام لا تعدّ كل من يقرأ. ${Content.I.books.length} كتابًا في التطبيق.',
+                            const SizedBox(height: 10),
+                            Row(children: [
+                              _Fig(_n('likes'), 'إعجاب بالكتب'),
+                              _Fig(_n('durar'), 'درر من الشيخ'),
+                              _Fig(_n('books'), 'كتب أضافها'),
+                              _Fig('${Live.I.fatwas.length}', 'أجوبة منشورة'),
+                            ]),
+                            const SizedBox(height: 10),
+                            Text('الحساب يُنشأ لمن يرسل سؤالًا أو يعجبه كتاب أو يدخل بدعوة، فالأرقام لا تعدّ كل من يقرأ. ${Content.I.books.length} كتابًا في التطبيق.',
                                 style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.6, fontWeight: FontWeight.w500)),
                           ]),
                         ),
@@ -375,6 +511,26 @@ class _StaffPanelState extends State<StaffPanel> {
                             final e = await a.setConfig({'ask': v});
                             if (context.mounted && e != null) toast(context, e, bad: true);
                           }),
+                        ),
+                        GroupTile(
+                          icon: CupertinoIcons.number,
+                          title: 'كم سؤالًا في اليوم؟',
+                          subtitle: '${a.limit} لكل سائل',
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(icon: const Icon(CupertinoIcons.minus_circle, size: 22), tooltip: 'أقل', onPressed: a.limit <= 1 ? null : () => a.setConfig({'limit': a.limit - 1})),
+                            IconButton(icon: const Icon(CupertinoIcons.plus_circle, size: 22), tooltip: 'أكثر', onPressed: () => a.setConfig({'limit': a.limit + 1})),
+                          ]),
+                        ),
+                        GroupTile(
+                          icon: CupertinoIcons.text_bubble_fill,
+                          title: 'كلمة للسائلين',
+                          subtitle: a.word.isEmpty ? 'تظهر أعلى «اسأل الشيخ»، مثل: أجيب بعد العصر' : a.word,
+                          onTap: () async {
+                            final v = await askText(context, 'كلمة للسائلين', initial: a.word, lines: 4, hint: 'اتركها فارغة لتزول');
+                            if (v == null) return;
+                            final e = await a.setConfig({'word': v});
+                            if (context.mounted) toast(context, e ?? 'حُفظت', bad: e != null);
+                          },
                         ),
                         GroupTile(
                           icon: CupertinoIcons.lock_fill,
@@ -454,8 +610,10 @@ class _StaffPanelState extends State<StaffPanel> {
                       ]),
                       if (dev)
                         GroupCard(title: 'الخدمة', children: [
+                          GroupTile(icon: CupertinoIcons.bell_fill, title: 'الإشعارات', subtitle: _stats == null ? '…' : (_stats!['push'] == true ? 'تعمل' : 'ينقصها مفتاح الخدمة، فلا تصل إلى الجوالات بعد')),
+                          GroupTile(icon: CupertinoIcons.globe, title: 'رابط المشاركة', subtitle: Live.I.site.replaceFirst('https://', '')),
                           GroupTile(icon: CupertinoIcons.tray_full_fill, title: 'مخزن الكتب', subtitle: _store ?? 'اضغط للفحص', onTap: _checkStore),
-                          GroupTile(icon: CupertinoIcons.person_crop_circle_badge_checkmark, title: 'حسابك', subtitle: '${a.email ?? 'رقم ${a.id}'} · المطوّر'),
+                          GroupTile(icon: CupertinoIcons.checkmark_seal_fill, title: 'حسابك', subtitle: '${a.email ?? 'رقم ${a.id}'} · المطوّر'),
                         ]),
                     ],
                   ),
@@ -463,6 +621,13 @@ class _StaffPanelState extends State<StaffPanel> {
         },
       );
 }
+
+/// What the sheikh may allow a supervisor.
+const kLeaves = [
+  ('ask', CupertinoIcons.chat_bubble_text_fill, 'الجواب عن الأسئلة', 'يقرأ الأسئلة ويجيب عنها'),
+  ('durar', CupertinoIcons.quote_bubble_fill, 'نشر الدرر', 'ينشر، ويعدّل، ويحذف'),
+  ('books', CupertinoIcons.book_fill, 'إضافة الكتب', 'يضيف الكتب ونسخها المنقّحة'),
+];
 
 class _Fig extends StatelessWidget {
   final String n, label;

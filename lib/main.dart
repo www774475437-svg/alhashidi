@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -5,13 +8,18 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/content.dart';
 import 'services/account.dart';
+import 'services/live.dart';
 import 'services/mail.dart';
+import 'services/push.dart';
 import 'services/shelf.dart';
 import 'services/store.dart';
 import 'ui/ask.dart';
 import 'ui/book_page.dart';
 import 'ui/home.dart';
 import 'ui/kit.dart';
+import 'ui/news.dart';
+import 'ui/quote.dart';
+import 'ui/shelf_edit.dart';
 import 'ui/library_tab.dart';
 import 'ui/more.dart';
 import 'ui/nav.dart';
@@ -36,6 +44,7 @@ Future<void> main() async {
   _look();
   await Content.I.load();
   await Shelf.I.load();
+  await Live.I.load();
   runApp(const HashidiApp());
 }
 
@@ -52,7 +61,9 @@ class HashidiApp extends StatelessWidget {
         listenable: Listenable.merge([Store.I, Account.I]),
         builder: (context, _) {
           _look();
-          final m = _ask['theme'] == 'dark' ? 2 : Store.I.themeMode;
+          final h = DateTime.now().hour;
+          // «في الليل فقط»: dark from six in the evening until five in the morning
+          final m = _ask['theme'] == 'dark' ? 2 : (Store.I.themeMode == 3 ? (h >= 18 || h < 5 ? 2 : 1) : Store.I.themeMode);
           return MaterialApp(
             title: kAppName,
             debugShowCheckedModeBanner: false,
@@ -95,16 +106,61 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   final _nav = GlobalKey<NavigatorState>();
   final _tabs = GlobalKey<_TabsState>();
   int _i = (int.tryParse(_ask['tab'] ?? '') ?? 0).clamp(0, 4);
   bool _small = false;
   bool _bar = true;
 
+  StreamSubscription<Uri>? _links;
+
+  /// Opens what a link or a notice speaks of, once the pages are there to open it.
+  Future<void> _openRef(String ref) async {
+    for (var i = 0; i < 40 && (!Content.I.ready || _nav.currentState == null); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    if (!mounted) return;
+    if (ref == 'ask') {
+      if (NavBar.shown.contains(2)) _show(2);
+      unawaited(Account.I.refresh());
+      return;
+    }
+    final c = _nav.currentState?.overlay?.context;
+    if (c == null || !c.mounted) return;
+    if (!await openRef(c, ref) && c.mounted) unawaited(push(c, const NewsPage()));
+  }
+
+  void _openLink(Uri u) {
+    // https://…/k/b05/12 and alhashidi://k/b05/12 say the same
+    final ref = [if (!u.scheme.startsWith('http')) u.host, ...u.pathSegments].where((x) => x.isNotEmpty).join('/');
+    if (ref.startsWith('k/') || ref.startsWith('d/')) _openRef(ref);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s != AppLifecycleState.resumed) return;
+    Live.I.refresh();
+    Account.I.refresh();
+    if (Store.I.themeMode == 3) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _links?.cancel();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (!kIsWeb) {
+      _links = AppLinks().uriLinkStream.listen(_openLink, onError: (_) {});
+      Push.I.onOpen = (r) => _openRef(r.isEmpty ? 'news' : r);
+      Push.I.start();
+    }
     final open = _ask['open'];
     final mode = int.tryParse(_ask['mode'] ?? '');
     if (mode != null) Store.I.readMode = mode.clamp(0, 2);
@@ -119,6 +175,17 @@ class _ShellState extends State<Shell> {
           'posts' => PostsPage(first: int.tryParse(_ask['n'] ?? '') ?? 0),
           'post' => lib.articles.isEmpty ? null : PostPage(lib.articles[(int.tryParse(_ask['n'] ?? '') ?? 0).clamp(0, lib.articles.length - 1)]),
           'search' => const SearchPage(),
+          'all' => const AllBooksPage(),
+          'news' => const NewsPage(),
+          'look' => const LookPage(),
+          'fatwas' => const FatwasPage(),
+          'door' => const StaffDoor(),
+          'add' => const AddBook(),
+          'shelf' => const ShelfRoom(),
+          'edit' => BookEdit(_ask['id'] ?? 'b01'),
+          'durra' => DurraEditor(forAll: true, book: lib.byId[_ask['id'] ?? ''], page: 12),
+          'quote' => QuotePage(lib.byId[_ask['id'] ?? 'b79']!, int.tryParse(_ask['p'] ?? '') ?? 43),
+          'qr' => const QrPage(),
           'account' => const AccountPage(),
           'mail' => const MailPage(),
           'staff' => const StaffPanel(),

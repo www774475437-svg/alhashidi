@@ -40,6 +40,38 @@ String pagesOf(int n) {
   return '$n صفحة';
 }
 
+/// One printing of a book: the one that came with the app, or one the sheikh brought after it.
+class Edition {
+  final int id, pages, bytes, at;
+  final String label, note, file, cover;
+  final bool cur, shown;
+  Edition.from(Map m)
+      : id = (m['id'] as num).toInt(),
+        label = '${m['label'] ?? ''}',
+        note = '${m['note'] ?? ''}',
+        file = '${m['file'] ?? ''}',
+        cover = '${m['cover'] ?? ''}',
+        pages = (m['n'] as num?)?.toInt() ?? 0,
+        bytes = (m['z'] as num?)?.toInt() ?? 0,
+        at = (m['at'] as num?)?.toInt() ?? 0,
+        cur = m['cur'] == true,
+        shown = m['shown'] == true;
+
+  /// The first printing keeps the place it always had in the store and on the phone.
+  bool get first => file.startsWith('b/');
+}
+
+/// What a book's page tells of it: the sheikh's own words from its opening, and its chapters.
+class About {
+  final String intro;
+  final int introPage;
+  final List<(String, int)> topics;
+  About.from(Map m)
+      : intro = '${m['i'] ?? ''}',
+        introPage = (m['p'] as num?)?.toInt() ?? 0,
+        topics = [for (final t in (m['t'] as List? ?? const [])) ('${t[0]}', (t[1] as num).toInt())];
+}
+
 /// One of the sheikh's books.
 class Book {
   final String id, title, sub, cat, url;
@@ -48,7 +80,14 @@ class Book {
 
   /// Other places the same book is published in, tried in order when the first does not answer.
   final List<String> spare;
-  late final String key = norm('$title $sub $cat');
+
+  /// The name its file has on the phone: another printing is another file.
+  final String fileId;
+  final String coverUrl, note;
+  final int at; // when the sheikh added it, 0 for those the app came with
+  final List<Edition> editions;
+  final bool words; // the words of its pages can be brought, to quote from them
+  String get key => norm('$title $sub $cat');
   Book.from(Map<String, dynamic> m)
       : id = '${m['id']}',
         title = '${m['t'] ?? ''}',
@@ -58,7 +97,32 @@ class Book {
         pages = (m['n'] as num?)?.toInt() ?? 0,
         bytes = (m['z'] as num?)?.toInt() ?? 0,
         cover = m['k'] == 1,
-        spare = [for (final v in (m['v'] as List? ?? const [])) '$v'];
+        spare = [for (final v in (m['v'] as List? ?? const [])) '$v'],
+        fileId = '${m['id']}',
+        coverUrl = '',
+        note = '',
+        at = 0,
+        editions = const [],
+        words = true;
+
+  const Book._(this.id, this.title, this.sub, this.cat, this.url, this.pages, this.bytes, this.cover, this.spare, this.fileId, this.coverUrl, this.note, this.at, this.editions, this.words);
+
+  /// The same book as the sheikh has it now: its name, its section, and the printing he put forward.
+  static Book laid(String api, Book? old, String id, Map? info, List<Edition> eds) {
+    final cur = eds.where((e) => e.cur).firstOrNull;
+    final title = '${info?['t'] ?? old?.title ?? ''}', sub = '${info?['s'] ?? old?.sub ?? ''}', cat = '${info?['c'] ?? old?.cat ?? 'متفرقات'}';
+    final at = info?['own'] == true ? (info?['at'] as num?)?.toInt() ?? 0 : 0;
+    if (cur == null || (cur.first && old != null)) {
+      return Book._(id, title, sub, cat, old?.url ?? '', old?.pages ?? 0, old?.bytes ?? 0, old?.cover ?? false, old?.spare ?? const [], old?.fileId ?? id, '', cur?.note ?? '', at, eds, old?.words ?? false);
+    }
+    return Book._(id, title, sub, cat, '$api/${cur.file}.pdf', cur.pages, cur.bytes, cur.cover.isEmpty && (old?.cover ?? false), const [], '$id-${cur.id}',
+        cur.cover.isEmpty ? '' : '$api/${cur.cover}.jpg', cur.note, at, eds, false);
+  }
+
+  /// One of its other printings, to be opened by itself.
+  Book as(String api, Edition e, Book? first) => e.first && first != null
+      ? Book._(id, title, sub, cat, first.url, first.pages, first.bytes, first.cover, first.spare, first.fileId, '', e.note, at, const [], first.words)
+      : Book._(id, title, sub, cat, '$api/${e.file}.pdf', e.pages, e.bytes, false, const [], '$id-${e.id}', e.cover.isEmpty ? '' : '$api/${e.cover}.jpg', e.note, at, const [], false);
   String get asset => 'assets/covers/$id.webp';
   String get size => bytes >= 1048576 ? '${(bytes / 1048576).toStringAsFixed(1)} م.ب' : '${(bytes / 1024).round()} ك.ب';
 }
@@ -67,6 +131,8 @@ class Book {
 class Post {
   final int id;
   final String date, head, text, book;
+  final int page; // the page of the book it was taken from, 0 when it is not known
+  final int at; // when it was published from inside the app
   final bool own, short;
   late final String key = norm('$head $text');
   Post.from(Map<String, dynamic> m)
@@ -75,6 +141,8 @@ class Post {
         head = '${m['h'] ?? ''}',
         text = '${m['t'] ?? ''}',
         book = '${m['b'] ?? ''}',
+        page = (m['p'] as num?)?.toInt() ?? 0,
+        at = (m['at'] as num?)?.toInt() ?? 0,
         own = m['o'] == 1,
         short = m['k'] == 'q';
 
@@ -142,6 +210,7 @@ class Content extends ChangeNotifier {
   List<String> cats = [];
   List<Post> posts = [];
   final Map<String, List<Post>> ofBook = {};
+  final Map<String, About> about = {};
   final Tarjama tarjama = Tarjama();
   List<FeedItem> feed = [];
 
@@ -159,29 +228,69 @@ class Content extends ChangeNotifier {
     'متفرقات',
   ];
 
+  // what came with the app, before anything the sheikh added is laid over it
+  List<Book> _books = [];
+  List<Post> _posts = [];
+  final Map<String, Book> firsts = {};
+
+  /// Lays what the sheikh added and changed over what the app came with.
+  void lay(String api, Map<String, dynamic>? d) {
+    final off = {for (final x in (d?['off'] as List? ?? const [])) '$x'};
+    final info = {for (final x in (d?['books'] as List? ?? const [])) '${(x as Map)['id']}': x};
+    final eds = {for (final e in ((d?['eds'] as Map?) ?? const {}).entries) '${e.key}': [for (final x in (e.value as List)) Edition.from(x as Map)]};
+    final out = <Book>[
+      for (final b in _books)
+        if (!off.contains(b.id)) info.containsKey(b.id) || eds.containsKey(b.id) ? Book.laid(api, b, b.id, info[b.id], eds[b.id] ?? const []) : b,
+    ];
+    final added = [
+      for (final m in info.values)
+        if (!firsts.containsKey('${m['id']}') && (eds['${m['id']}'] ?? const []).any((e) => e.cur)) Book.laid(api, null, '${m['id']}', m, eds['${m['id']}']!),
+    ]..sort((a, b) => b.at.compareTo(a.at));
+    books = [...added, ...out];
+    byId.clear();
+    byCat.clear();
+    for (final x in books) {
+      byId[x.id] = x;
+      (byCat[x.cat] ??= []).add(x);
+    }
+    cats = [
+      for (final c in order)
+        if (byCat.containsKey(c)) c,
+      for (final c in byCat.keys)
+        if (!order.contains(c)) c,
+    ];
+    final was = {for (final p in _posts) p.id: p};
+    final own = [
+      for (final m in (d?['durar'] as List? ?? const []))
+        // a piece that came with the app and was only corrected keeps whose words it is
+        Post.from({'id': (m as Map)['id'], 'h': m['h'], 't': m['t'], 'b': m['book'], 'p': m['page'], 'k': 'q', 'o': (m['id'] as num) >= 10000000 || (was[m['id']]?.own ?? true) ? 1 : 0, 'at': (m['id'] as num) >= 10000000 ? m['at'] : 0}),
+    ];
+    final gone = {for (final x in (d?['hidden'] as List? ?? const [])) (x as num).toInt(), for (final x in own) x.id};
+    posts = [...own, for (final p in _posts) if (!gone.contains(p.id)) p];
+    ofBook.clear();
+    for (final x in posts) {
+      if (x.book.isNotEmpty && byId.containsKey(x.book)) (ofBook[x.book] ??= []).add(x);
+    }
+    _weave();
+    notifyListeners();
+  }
+
   List<Post> get pearls => posts.where((p) => p.short).toList();
   List<Post> get articles => posts.where((p) => !p.short).toList();
 
   Future<void> load() async {
     try {
       final b = jsonDecode(await rootBundle.loadString('assets/data/books.json')) as Map<String, dynamic>;
-      books = [for (final m in (b['books'] as List)) Book.from(m as Map<String, dynamic>)];
-      for (final x in books) {
-        byId[x.id] = x;
-        (byCat[x.cat] ??= []).add(x);
+      _books = [for (final m in (b['books'] as List)) Book.from(m as Map<String, dynamic>)];
+      for (final x in _books) {
+        firsts[x.id] = x;
       }
-      cats = [
-        for (final c in order)
-          if (byCat.containsKey(c)) c,
-        for (final c in byCat.keys)
-          if (!order.contains(c)) c,
-      ];
-
       final p = jsonDecode(await rootBundle.loadString('assets/data/posts.json')) as Map<String, dynamic>;
-      posts = [for (final m in (p['posts'] as List)) Post.from(m as Map<String, dynamic>)];
-      for (final x in posts) {
-        if (x.book.isNotEmpty && byId.containsKey(x.book)) (ofBook[x.book] ??= []).add(x);
-      }
+      _posts = [for (final m in (p['posts'] as List)) Post.from(m as Map<String, dynamic>)];
+      try {
+        final ab = jsonDecode(await rootBundle.loadString('assets/data/about.json')) as Map<String, dynamic>;
+        ab.forEach((k, v) => about[k] = About.from(v as Map));
+      } catch (_) {}
 
       final t = jsonDecode(await rootBundle.loadString('assets/data/tarjama.json')) as Map<String, dynamic>;
       tarjama
@@ -199,8 +308,9 @@ class Content extends ChangeNotifier {
         ];
       });
 
-      _weave();
       ready = true;
+      lay('', null);
+      return;
     } catch (_) {
       failed = true;
     }
@@ -217,22 +327,24 @@ class Content extends ChangeNotifier {
       return [...l.sublist(k), ...l.sublist(0, k)];
     }
 
-    final own = turn(posts.where((p) => p.short && p.own).toList(), 3);
+    // what the sheikh published himself in the last days comes first
+    final fresh = posts.where((p) => p.at > DateTime.now().millisecondsSinceEpoch - 5 * 86400000).take(6).toList();
+    final own = [...fresh, ...turn(posts.where((p) => p.short && p.own && !fresh.contains(p)).toList(), 3)];
     final picked = turn(posts.where((p) => p.short && !p.own).toList(), 11);
     final arts = turn(posts.where((p) => !p.short).toList(), 5);
-    final covered = turn(books.where((b) => b.cover).toList(), 1);
+    final covered = [...books.where((b) => b.at > DateTime.now().millisecondsSinceEpoch - 21 * 86400000), ...turn(books.where((b) => b.cover).toList(), 1)];
     final shelves = turn(cats.where((c) => (byCat[c]?.length ?? 0) >= 3).toList(), 2);
 
     final out = <FeedItem>[const FeedItem('tarjama')];
     var io = 0, ip = 0, ia = 0, ib = 0, ish = 0;
     Post? take(List<Post> l, int i) => i < l.length ? l[i] : null;
-    for (var round = 0; round < 14; round++) {
+    for (var round = 0; round < 22; round++) {
       final a = take(own, io++);
       if (a != null) out.add(FeedItem('post', post: a));
       if (ib < covered.length) out.add(FeedItem('book', book: covered[ib++]));
       final b = take(picked, ip++);
       if (b != null) out.add(FeedItem('post', post: b));
-      if (round == 0) out.add(const FeedItem('facts'));
+      if (round == 0) out.addAll(const [FeedItem('facts'), FeedItem('loved')]);
       if (ish < shelves.length) out.add(FeedItem('shelf', cat: shelves[ish++]));
       final c = take(arts, ia++);
       if (c != null) out.add(FeedItem('post', post: c));
