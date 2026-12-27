@@ -95,7 +95,7 @@ export class Hub extends DurableObject {
     return true;
   }
   config() {
-    return { ask: !!this.get('ask', false), tone: this.get('tone', null), limit: this.get('limit', 5), word: this.get('word', ''), site: this.get('site', ''), lib: this.get('lib', 0) };
+    return { ask: !!this.get('ask', false), tone: this.get('tone', null), limit: this.get('limit', 5), word: this.get('word', ''), site: this.get('site', 'https://faisalalhashidi.com'), lib: this.get('lib', 0) };
   }
   /** Something the readers see has changed: the phones read the lists again. */
   bump() {
