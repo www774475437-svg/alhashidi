@@ -2,6 +2,7 @@
 // pages the app needs (privacy, deleting an account, an invitation).
 import cat from './catalog.json';
 import durar from './durar.json';
+import arts from './articles.json';
 
 const APP = 'الشيخ فيصل الحاشدي';
 const FULL = 'الشيخ فيصل بن عبده قائد الحاشدي';
@@ -32,8 +33,8 @@ const page = (title, body, o = {}) => new Response(`<!doctype html><html lang="a
 <title>${esc(title)}</title><meta name="description" content="${esc(o.desc || 'كتب ' + FULL + ' وترجمته ودرره')}">
 <meta property="og:site_name" content="${APP}"><meta property="og:type" content="${o.type || 'website'}"><meta property="og:title" content="${esc(o.title || title)}"><meta property="og:description" content="${esc(o.desc || 'كتبه، وترجمته، ودرره')}">
 ${o.image ? `<meta property="og:image" content="${esc(o.image)}"><meta name="twitter:card" content="${o.wide ? 'summary_large_image' : 'summary'}">` : ''}${o.url ? `<meta property="og:url" content="${esc(o.url)}"><link rel="canonical" href="${esc(o.url)}">` : ''}
-<meta name="apple-itunes-app" content="app-id=6851147810${o.url ? ', app-argument=' + esc(o.url) : ''}"><link rel="icon" href="/i/icon.png"><style>${CSS}</style></head><body>
-<header><a href="/"><img src="/i/icon.png" alt=""></a><a href="/"><b>${APP}</b></a><nav><a href="/books">الكتب</a><a href="/durar">الدرر</a></nav></header>
+<meta name="apple-itunes-app" content="app-id=6851147810${o.url ? ', app-argument=' + esc(o.url) : ''}"><link rel="icon" href="/i/icon.png"><style>${CSS}@media(max-width:460px){header b{font-size:15px;white-space:nowrap}header nav{gap:11px;font-size:13px}header nav a{font-size:13px}}</style></head><body>
+<header><a href="/"><img src="/i/icon.png" alt=""></a><a href="/"><b>${APP}</b></a><nav><a href="/books">الكتب</a><a href="/durar">الدرر</a><a href="/articles">المقالات</a></nav></header>
 <main class="${o.thin ? 'thin' : ''}">${body}</main><footer><a href="/privacy">سياسة الخصوصية</a> · <a href="https://t.me/alhsaar4">تواصل مع المطوّر</a></footer></body></html>`,
   { status: o.status || 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': o.age ? `public, max-age=${o.age}` : 'no-store' } });
 const shell = (title, body) => page(title, body, { thin: true });
@@ -59,7 +60,7 @@ async function lib(req, env) {
   const was = new Map(durar.map((x) => [x.id, x]));
   const own = (d.durar || []).map((x) => ({ id: x.id, h: x.h, t: x.t, b: x.book, p: x.page, o: was.has(x.id) ? was.get(x.id).o : 1 }));
   const mine = new Set(own.map((x) => x.id));
-  return { org, likes: d.likes || {}, books: [...byId.values()].filter((b) => !off.has(b.id)), byId, durar: [...own, ...durar.filter((x) => !hidden.has(x.id) && !mine.has(x.id))] };
+  return { org, hidden, likes: d.likes || {}, books: [...byId.values()].filter((b) => !off.has(b.id)), byId, durar: [...own, ...durar.filter((x) => !hidden.has(x.id) && !mine.has(x.id))] };
 }
 const stores = `<div class="two"><a class="btn" href="${IOS}">تطبيق الآيفون</a>${PLAY_OPEN ? `<a class="btn soft" href="${PLAY}">تطبيق أندرويد</a>` : '<span class="btn soft">أندرويد: قريبًا</span>'}</div>`;
 const tile = (b) => `<a href="/k/${b.id}"><img class="cov" loading="lazy" src="${b.cover}" alt="غلاف ${esc(b.t)}">${esc(b.t)}</a>`;
@@ -72,9 +73,10 @@ export async function homePage(req, env) {
   const l = await lib(req, env), day = Math.floor(Date.now() / 86400000);
   const own = l.durar.filter((x) => x.o && x.t.length < 420), pick = [0, 1, 2].map((i) => own[(day * 3 + i) % own.length]).filter(Boolean);
   const fresh = l.books.filter((b) => b.at).sort((a, b) => b.at - a.at).slice(0, 6), show = fresh.length ? fresh : [...l.books].sort((a, b) => (l.likes[b.id] || 0) - (l.likes[a.id] || 0)).slice(0, 12);
-  return page(APP, `<h1>${FULL}</h1><p class="mut">كتبه، وترجمته، ودرره ومقالاته في مكان واحد.</p>${stores}
+  return page(APP, `<h1>${FULL}</h1><p class="mut">كتبه، ودرره، ومقالاته في مكان واحد.</p>${stores}
 <h2>${fresh.length ? 'جديد الكتب' : 'من كتب الشيخ'}</h2><div class="grid">${show.map(tile).join('')}</div><a class="btn" href="/books">كل الكتب: ${booksOf(l.books.length)}</a>
-<h2>من درر الشيخ</h2>${pick.map((x) => pearl(l, x)).join('')}<a class="btn soft" href="/durar">المزيد من الدرر</a>`, { image: l.org + '/i/share.jpg', wide: true, url: l.org + '/' });
+<h2>من درر الشيخ</h2>${pick.map((x) => pearl(l, x)).join('')}<a class="btn soft" href="/durar">المزيد من الدرر</a>
+<h2>من المقالات</h2>${rows(arts.filter((a) => !l.hidden.has(a.id)).slice(0, 5))}<a class="btn soft" href="/articles">كل المقالات</a>`, { image: l.org + '/i/share.jpg', wide: true, url: l.org + '/' });
 }
 
 export async function booksPage(req, env) {
@@ -88,6 +90,23 @@ export async function durarPage(req, env) {
   const l = await lib(req, env), n = Math.max(1, parseInt(new URL(req.url).searchParams.get('n')) || 1), own = l.durar.filter((x) => x.o), part = own.slice((n - 1) * 30, n * 30);
   return page('درر ' + APP, `<h1>من درر الشيخ</h1>${part.map((x) => pearl(l, x)).join('') || '<p>لا مزيد.</p>'}<div class="two">${n > 1 ? `<a class="btn soft" href="/durar?n=${n - 1}">السابق</a>` : '<span></span>'}${own.length > n * 30 ? `<a class="btn" href="/durar?n=${n + 1}">التالي</a>` : ''}</div>`,
     { thin: true, image: l.org + '/i/share.jpg', wide: true, url: l.org + '/durar' });
+}
+
+const rows = (l) => `<div class="card">${l.map((a) => `<a href="/a/${a.id}" style="display:block;padding:9px 0"><b>${esc(a.h)}</b></a>`).join('')}</div>`;
+
+export async function articlesPage(req, env) {
+  const l = await lib(req, env), all = arts.filter((a) => !l.hidden.has(a.id)), n = Math.max(1, parseInt(new URL(req.url).searchParams.get('n')) || 1), part = all.slice((n - 1) * 40, n * 40);
+  return page('مقالات ' + APP, `<h1>المقالات</h1>${part.length ? rows(part) : '<p>لا مزيد.</p>'}<div class="two">${n > 1 ? `<a class="btn soft" href="/articles?n=${n - 1}">السابق</a>` : '<span></span>'}${all.length > n * 40 ? `<a class="btn soft" href="/articles?n=${n + 1}">التالي</a>` : '<span></span>'}</div>`,
+    { thin: true, image: l.org + '/i/share.jpg', wide: true, url: l.org + '/articles' });
+}
+
+export async function articlePage(req, env, id) {
+  const l = await lib(req, env), a = arts.find((x) => String(x.id) === id && !l.hidden.has(x.id));
+  const r = a && await env.ASSETS.fetch(new Request(new URL(`/a/${id}.txt`, req.url)));
+  if (!r || !r.ok) return lostPage();
+  const t = await r.text();
+  return page(`${a.h} - ${APP}`, `<h1>${esc(a.h)}</h1><div class="card"><div class="q">${esc(t)}</div></div><a class="btn soft" href="/articles">كل المقالات</a>${stores}`,
+    { thin: true, type: 'article', title: a.h, desc: t.replace(/\s+/g, ' ').slice(0, 280), image: l.org + '/i/icon.png', url: `${l.org}/a/${id}` });
 }
 
 /** Tries to open the app first; whoever does not have it stays on the page. */

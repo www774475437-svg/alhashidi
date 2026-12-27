@@ -15,6 +15,13 @@ cat = [{k: b[k] for k in ('id', 't', 's', 'c', 'n')} for b in books]
 (out / 'src/durar.json').write_text(json.dumps(
     [{'id': p['id'], 'h': p.get('h', ''), 't': p['t'], 'b': p.get('b', ''), 'p': p.get('p', 0), 'o': p.get('o', 0)} for p in posts if p['k'] == 'q'], ensure_ascii=False))
 
+# the articles: their names in the service, and the words of each in a file of its own
+arts = [p for p in posts if p['k'] == 'a']
+name = lambda p: p.get('h') or ' '.join(p['t'].split()[:9]) + '…'
+(out / 'src/articles.json').write_text(json.dumps([{'id': p['id'], 'h': name(p), 'd': p.get('d', ''), 'o': p.get('o', 0)} for p in arts], ensure_ascii=False))
+(pub / 'a').mkdir(exist_ok=True)
+for p in arts: (pub / 'a' / f"{p['id']}.txt").write_text(p['t'])
+
 TONE = {'العقيدة والمنهج': '7A4B2A', 'السيرة والحديث': '2F6B5E', 'الفقه والعبادات': '2C5E8C', 'القرآن وحفظه': '1F6F54', 'الخطب والمواعظ': '8C2F39',
         'الآداب والأخلاق': '8A5E24', 'الأسرة والمشاعر': '9A4F6B', 'اللغة والأدب': '5B4B8A', 'الفوائد والمنتقيات': '5C6B2E'}
 rgb = lambda h: tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
