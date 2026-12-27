@@ -3,6 +3,8 @@
   "main": "src/index.js",
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
+  // the sheikh's own name; the free address above goes on working beside it
+  "routes": [{ "pattern": "faisalalhashidi.com", "custom_domain": true }, { "pattern": "www.faisalalhashidi.com", "custom_domain": true }],
   // the sign-in service's public key for this app (the same one the app itself carries)
   "vars": { "FB_KEY": "AIzaSyCn1-ED-BdTmN6oOf80mrSGQU4KC8uXd_s" },
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
