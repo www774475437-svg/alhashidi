@@ -329,7 +329,9 @@ class Content extends ChangeNotifier {
 
     // what the sheikh published himself in the last days comes first
     final fresh = posts.where((p) => p.at > DateTime.now().millisecondsSinceEpoch - 5 * 86400000).take(6).toList();
-    final own = [...fresh, ...turn(posts.where((p) => p.short && p.own && !fresh.contains(p)).toList(), 3)];
+    // then what is taken from a page of his books, which opens from under it; the rest after them
+    final his = posts.where((p) => p.short && p.own && !fresh.contains(p));
+    final own = [...fresh, ...turn(his.where((p) => p.page > 0).toList(), 3), ...turn(his.where((p) => p.page <= 0).toList(), 3)];
     final picked = turn(posts.where((p) => p.short && !p.own).toList(), 11);
     final arts = turn(posts.where((p) => !p.short).toList(), 5);
     final covered = [...books.where((b) => b.at > DateTime.now().millisecondsSinceEpoch - 21 * 86400000), ...turn(books.where((b) => b.cover).toList(), 1)];

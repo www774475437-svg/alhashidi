@@ -114,6 +114,7 @@ class _Head extends StatelessWidget {
               Text('كتبه، وترجمته، ودرره', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.5, color: mutedOf(context))),
             ]),
           ),
+          const SizedBox(width: 12),
           const NewsBell(),
         ]),
       );

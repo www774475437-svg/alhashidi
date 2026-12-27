@@ -7,6 +7,7 @@ const APP = 'الشيخ فيصل الحاشدي';
 const FULL = 'الشيخ فيصل بن عبده قائد الحاشدي';
 const IOS = 'https://apps.apple.com/app/id6851147810';
 const PLAY = 'https://play.google.com/store/apps/details?id=com.abualathari.alhashidi';
+const PLAY_OPEN = false; // turned on when the app is open to everyone on Google Play
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const booksOf = (n) => (n === 1 ? 'كتاب واحد' : n === 2 ? 'كتابان' : n <= 10 ? `${n} كتب` : `${n} كتابًا`);
 const CSS = `:root{--bg:#f6f1e8;--card:#fff;--ink:#2a1d12;--mut:#8a7a68;--tone:#7c4a26;--soft:#f3ebdd}
@@ -45,7 +46,7 @@ async function lib(req, env) {
   } catch {}
   const org = new URL(req.url).origin, off = new Set(d.off || []), byId = new Map();
   for (const b of cat) byId.set(b.id, { ...b, pdf: `/b/${b.id}.pdf`, cover: `/c/${b.id}.jpg` });
-  for (const b of d.books || []) byId.set(b.id, { ...(byId.get(b.id) || {}), id: b.id, t: b.t, s: b.s, c: b.c, at: b.at });
+  for (const b of d.books || []) byId.set(b.id, { ...(byId.get(b.id) || {}), id: b.id, t: b.t, s: b.s, c: b.c, at: b.own ? b.at : 0 });
   for (const [id, l] of Object.entries(d.eds || {})) {
     const b = byId.get(id), e = l.find((x) => x.cur);
     if (!b || !e) continue;
@@ -60,7 +61,7 @@ async function lib(req, env) {
   const mine = new Set(own.map((x) => x.id));
   return { org, likes: d.likes || {}, books: [...byId.values()].filter((b) => !off.has(b.id)), byId, durar: [...own, ...durar.filter((x) => !hidden.has(x.id) && !mine.has(x.id))] };
 }
-const stores = `<div class="two"><a class="btn" href="${IOS}">تطبيق الآيفون</a><a class="btn soft" href="${PLAY}">تطبيق أندرويد</a></div>`;
+const stores = `<div class="two"><a class="btn" href="${IOS}">تطبيق الآيفون</a>${PLAY_OPEN ? `<a class="btn soft" href="${PLAY}">تطبيق أندرويد</a>` : '<span class="btn soft">أندرويد: قريبًا</span>'}</div>`;
 const tile = (b) => `<a href="/k/${b.id}"><img class="cov" loading="lazy" src="${b.cover}" alt="غلاف ${esc(b.t)}">${esc(b.t)}</a>`;
 const pearl = (l, x, link = true) => {
   const b = x.b && l.byId.get(x.b);

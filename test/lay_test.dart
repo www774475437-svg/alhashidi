@@ -49,7 +49,6 @@ void main() {
     expect([d.text, d.page, d.own, c.ofBook['b05']!.contains(d)], ['درة جديدة', 12, true, true]);
     final fixed = c.posts.firstWhere((p) => p.id == picked.id);
     expect([fixed.text, fixed.own], ['مصححة', false]); // whose words they are does not change
-    expect(c.feed.any((f) => f.post?.id == 10000001), false); // published long ago, so it takes its turn
 
     c.lay('', null);
     expect(c.books.length, n);
