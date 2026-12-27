@@ -17,6 +17,10 @@ d['LSApplicationQueriesSchemes'] = ['tg', 'https']
 d['CFBundleURLTypes'] = [{'CFBundleTypeRole': 'Viewer', 'CFBundleURLName': BID, 'CFBundleURLSchemes': ['alhashidi']}]
 d['FlutterDeepLinkingEnabled'] = False  # the app reads its links itself
 d['NSPhotoLibraryUsageDescription'] = 'ليختار الشيخ صورة غلاف الكتاب الذي يضيفه.'
+# the file chooser's library mentions these, so Apple asks for a word on each; the app itself never uses them
+d['NSCameraUsageDescription'] = 'لا يستعمل التطبيق الكاميرا. تُختار صورة غلاف الكتاب من الصور المحفوظة.'
+d['NSMicrophoneUsageDescription'] = 'لا يستعمل التطبيق الميكروفون ولا يسجل شيئًا.'
+d['NSLocationWhenInUseUsageDescription'] = 'لا يستعمل التطبيق موقعك ولا يطلبه.'
 p.write_bytes(plistlib.dumps(d))
 
 pod = ios / 'Podfile'
