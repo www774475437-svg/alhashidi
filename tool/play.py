@@ -51,9 +51,12 @@ if os.environ.get('TESTERS_FROM'):
     if oe:
         t = ok(s.get(f'{o}/edits/{oe}/testers/{track}'), 'read its testers', False) or {}
         s.delete(f'{o}/edits/{oe}')
-        if t.get('googleGroups'):
-            print('testers groups:', len(t['googleGroups']))
-            ok(s.put(f'{E}/testers/{track}', json={'googleGroups': t['googleGroups']}), 'testers set', False)
+        # added to the groups this app already has, never in place of them
+        mine = (ok(s.get(f'{E}/testers/{track}'), 'read this app\'s testers', False) or {}).get('googleGroups', [])
+        both = sorted({*mine, *t.get('googleGroups', []), 'ibn-alshabira-testers@googlegroups.com'})
+        print('testers groups:', len(mine), '->', len(both))
+        if both != sorted(mine):
+            ok(s.put(f'{E}/testers/{track}', json={'googleGroups': both}), 'testers set', False)
 
 aab = os.environ.get('AAB')
 if aab and os.path.exists(aab):
