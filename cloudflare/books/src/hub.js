@@ -11,6 +11,8 @@ const DEV_HASH = 'c5433c35723fa88fce6a4e1e35a08226eb14e16b485006492e9510747e25e0
 // the developer's e-mail: whoever proves it is his own is the developer; only its fingerprint is written here
 const DEV_MAIL_HASH = 'c4803431520062db14e0a60740a5ad9f6e8eace849fffe61ba7ce2536b31ddbe';
 const RANK = { '': 0, mod: 1, sheikh: 2, dev: 3 };
+// the sheikh's e-mail is kept as a secret of the service (SHEIKH_MAIL), never written here
+const isSheikhMail = (env, e) => !!e && String(env.SHEIKH_MAIL || '').toLowerCase().split(/[\s,]+/).includes(e);
 const mailOf = (s) => {
   const e = String(s ?? '').trim().toLowerCase();
   return e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : '';
@@ -156,6 +158,12 @@ export class Hub extends DurableObject {
     const b = this.one('SELECT t FROM book WHERE id=?', id);
     return b ? b.t : '';
   }
+  /// The sheikh is the sheikh on every phone he signs in on: his e-mail was proved his before it was kept.
+  knowSheikh(a) {
+    if (a.role === 'sheikh' || a.role === 'dev' || !isSheikhMail(this.env, a.email)) return a;
+    this.sql.exec("UPDATE acct SET role='sheikh', perms='', blocked=0 WHERE id=?", a.id);
+    return { ...a, role: 'sheikh', perms: '', blocked: 0 };
+  }
   face(a) {
     return { id: a.id, name: a.name, role: a.role, perms: a.perms ? a.perms.split(',') : [], blocked: !!a.blocked, email: a.email || null };
   }
@@ -222,7 +230,7 @@ export class Hub extends DurableObject {
     const key = req.headers.get('x-key') || '';
     const kh = key.length === 64 ? await sha(key) : '';
     // a phone opens the account it made, or the account its owner signed in to with his e-mail
-    const me = kh ? this.one('SELECT * FROM acct WHERE kh=?', kh) || this.one('SELECT a.* FROM keys k JOIN acct a ON a.id=k.id WHERE k.kh=?', kh) : null;
+    let me = kh ? this.one('SELECT * FROM acct WHERE kh=?', kh) || this.one('SELECT a.* FROM keys k JOIN acct a ON a.id=k.id WHERE k.kh=?', kh) : null;
     if (!me) return no('الحساب غير معروف.', 401);
     const dev = me.role === 'dev', sheikh = me.role === 'sheikh', boss = dev || sheikh;
 
@@ -275,6 +283,7 @@ export class Hub extends DurableObject {
           }
           this.sql.exec('DELETE FROM grants WHERE email=?', email);
         }
+        t = this.knowSheikh(t);
       }
       return json({ verified: true, me: this.face(t), config: this.config(), counts: this.counts(t) });
     }
@@ -288,6 +297,7 @@ export class Hub extends DurableObject {
 
     if (p === '/me' && m === 'GET') {
       this.sql.exec('UPDATE acct SET seen=? WHERE id=?', now, me.id);
+      me = this.knowSheikh(me);
       return json({ me: this.face(me), config: this.config(), counts: this.counts(me), topics: this.topics(me), likes: this.likes(), mine: this.all('SELECT book FROM likes WHERE id=?', me.id).map((x) => x.book) });
     }
     // one like for each account on each book; pressing again takes it back
