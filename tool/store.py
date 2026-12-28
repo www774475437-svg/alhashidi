@@ -100,10 +100,16 @@ else:
 
 ver = next((v for v in vs if (v['attributes'].get('appStoreState') or '') in
             ('PREPARE_FOR_SUBMISSION', 'REJECTED', 'METADATA_REJECTED', 'DEVELOPER_REJECTED', 'INVALID_BINARY')), None)
+if ver is None and e.get('NEW_VERSION') and not any((v['attributes'].get('appStoreState') or '') in ('WAITING_FOR_REVIEW', 'IN_REVIEW', 'PENDING_DEVELOPER_RELEASE') for v in vs):
+    r = api('POST', '/v1/appStoreVersions', {'data': {'type': 'appStoreVersions', 'attributes': {'platform': 'IOS', 'versionString': e['NEW_VERSION'], 'releaseType': 'AFTER_APPROVAL'},
+            'relationships': {'app': {'data': {'type': 'apps', 'id': aid}}}}})
+    ver = r.get('data')
+    ok(r, 'version %s opened' % e['NEW_VERSION'])
 if ver is None:
     print('FAILED: no version open for changes')
     sys.exit(0)
 vid = ver['id']
+first = not any((v['attributes'].get('appStoreState') or '') in ('READY_FOR_SALE', 'REPLACED_WITH_NEW_VERSION') for v in vs)
 ok(api('PATCH', f'/v1/appStoreVersions/{vid}', {'data': {'type': 'appStoreVersions', 'id': vid,
    'attributes': {'copyright': '2026 أبو عبد الرحمن الأثري', 'releaseType': 'AFTER_APPROVAL'}}}), 'copyright, release after approval')
 
@@ -117,7 +123,7 @@ if not bs:
 for l in api('GET', f'/v1/appStoreVersions/{vid}/appStoreVersionLocalizations').get('data', []):
     ok(api('PATCH', f"/v1/appStoreVersionLocalizations/{l['id']}", {'data': {'type': 'appStoreVersionLocalizations', 'id': l['id'], 'attributes': {
         'description': rd('description.txt'), 'keywords': rd('keywords.txt'), 'promotionalText': rd('promo.txt'),
-        'supportUrl': 'https://t.me/alhsaar4', 'marketingUrl': 'https://alhashidi-books.www774475437.workers.dev/'}}}), 'page texts ' + l['attributes']['locale'])
+        'supportUrl': 'https://t.me/alhsaar4', 'marketingUrl': 'https://faisalalhashidi.com/', **({} if first else {'whatsNew': rd('whatsnew.txt')})}}}), 'page texts ' + l['attributes']['locale'])
 
 # the pictures from the store-art branch: 6.9-inch phone and 13-inch iPad
 import glob

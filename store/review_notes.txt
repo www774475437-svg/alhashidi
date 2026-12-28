@@ -4,7 +4,7 @@ NO ACCOUNT AND NO SIGN-IN ARE NEEDED TO REVIEW THE APP. Reading the books, the b
 
 How to see the main feature: open the «المكتبة» tab (second tab), open any section, tap a book, then «اقرأ الكتاب». The book downloads once and is read inside the app, also offline afterwards.
 
-"Ask the Sheikh" («اسأل الشيخ»): a reader can send a written question to the sheikh and later reads the sheikh's answer on the same page. This is private one-to-one correspondence with the sheikh: questions are never shown to other users, and only the sheikh and the helpers he allows can read them. There is no public user-generated content, no forum and no chat between users. The sheikh can delete a question and block its sender. The section appears in the tab bar only while the sheikh has it switched on; if you do not see it during review, it is switched off at that moment and nothing else is affected.
+"Ask the Sheikh" («اسأل الشيخ»): a reader can send a written question to the sheikh and later reads the sheikh's answer on the same page. This is private one-to-one correspondence with the sheikh: only the sheikh and the helpers he allows can read the questions. The sheikh may choose to publish an answer he wrote together with its question, without the asker's name or number; he reviews the text before it appears. There is no way for readers to post anything publicly, no forum and no chat between users. The sheikh can delete a question and block its sender. The section appears in the tab bar only while the sheikh has it switched on; if you do not see it during review, it is switched off at that moment and nothing else is affected.
 
 When a reader sends his first question, the app creates an account for him automatically (an account number and a key stored on the device, plus a display name if he types one). Nothing is requested from him.
 
@@ -15,3 +15,5 @@ Account deletion: «المزيد» (last tab) → «حسابي» → «حذف ا
 The invitation code field in «حسابي» is only for the sheikh and his helpers.
 
 The app has no ads, no purchases and no tracking.
+
+NEW IN THIS VERSION: a page for each book with an introduction and its topics; an "all books" page; more sayings taken from the books, each opening its page; quoting from a page while reading (kept privately on the device); a like mark on each book (only the total is shown); links to the sheikh's website faisalalhashidi.com; and a room for the sheikh and his helpers, opened only by their own e-mail or invitation, where he adds a book or publishes a saying. Notifications are optional and only announce a new book, a new saying or an answer.
