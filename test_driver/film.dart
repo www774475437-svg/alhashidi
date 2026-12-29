@@ -18,9 +18,21 @@ final _said = <Map<String, dynamic>>[];
 Future<String> adb(List<String> a) async => '${(await Process.run('adb', a, stdoutEncoding: utf8)).stdout}';
 Future<void> real(num s) => Future<void>.delayed(Duration(milliseconds: (s * 1000).round()));
 Future<void> wait(num s) => real(s * slow);
-Future<dynamic> ear(Map<String, dynamic> m) async => jsonDecode(await d.requestData(jsonEncode(m)));
+Future<dynamic> ear(Map<String, dynamic> m) async {
+  for (var i = 0;; i++) {
+    try {
+      return jsonDecode(await d.requestData(jsonEncode(m)).timeout(const Duration(seconds: 15)));
+    } on TimeoutException {
+      print('  no answer from the app ($i) ${await adb(['shell', 'dumpsys window | grep mCurrentFocus'])}');
+      if (i == 5) rethrow;
+    }
+  }
+}
+
+bool _off = false; // done without filming: what a scene needs before it
 
 Future<void> roll(String name) async {
+  if (_off) return;
   _scene = name;
   _said.clear();
   await adb(['shell', 'rm', '-f', '/sdcard/$name.mp4']);
@@ -32,6 +44,7 @@ Future<void> roll(String name) async {
 }
 
 Future<void> cut() async {
+  if (_off) return;
   await wait(1.5);
   _said.add({'at': _clock.elapsedMilliseconds / slow, 't': ''});
   await adb(['shell', 'pkill', '-INT', 'screenrecord']);
@@ -43,6 +56,7 @@ Future<void> cut() async {
 
 /// The words written beside the picture from this moment, and time to read them.
 Future<void> say(String t, [double s = 2.6]) async {
+  if (_off) return;
   _said.add({'at': _clock.elapsedMilliseconds / slow, 't': t});
   print('  $t');
   await wait(s);
@@ -225,7 +239,7 @@ Future<void> answers() async {
   await home();
   await tap('اسأل الشيخ', low: true, after: 2.2);
   await say('اسحب الصفحة إلى أسفل فيظهر الجديد', 1.2);
-  await drag(-560);
+  await adb(['shell', 'input', 'swipe', '360', '520', '360', '1230', '${900 * slow}']);
   if (await find('ما أول كتاب', part: true, tries: 8) == null) lost('the questions');
   await wait(1.6);
   await say('اضغط على السؤال لتجيب عنه', 2.2);
@@ -355,7 +369,13 @@ Future<void> main() async {
     }
   }
 
-  await take('1', login);
+  if (only.contains('1')) {
+    await take('1', login);
+  } else {
+    _off = true;
+    await login();
+    _off = false;
+  }
   await take('2', answers);
   // the service's own hand, to put the old printing of the example book away first
   final t = only.contains('3') ? await signIn() : '';
