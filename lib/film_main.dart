@@ -90,7 +90,7 @@ Map<String, dynamic>? _words(String from, String to) {
         }
 
         final p = at(a + 1), q = at(z + to.length);
-        out = {'x1': p.dx * d, 'y1': p.dy * d, 'x2': q.dx * d, 'y2': q.dy * d, 'sel': s.textEditingValue.selection.textInside(t)};
+        out = {'x1': p.dx * d, 'y1': p.dy * d, 'x2': q.dx * d, 'y2': q.dy * d, 'sel': s.textEditingValue.selection.isValid ? s.textEditingValue.selection.textInside(t) : ''};
       }
     }
     e.visitChildElements(walk);

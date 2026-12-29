@@ -224,7 +224,11 @@ Future<void> answers() async {
   await say('أسئلة الناس تجدها في «اسأل الشيخ» في الشريط الأسفل', 2.4);
   await home();
   await tap('اسأل الشيخ', low: true, after: 2.2);
-  await say('اضغط على السؤال لتجيب عنه', 2.4);
+  await say('اسحب الصفحة إلى أسفل فيظهر الجديد', 1.2);
+  await drag(-560);
+  if (await find('ما أول كتاب', part: true, tries: 8) == null) lost('the questions');
+  await wait(1.6);
+  await say('اضغط على السؤال لتجيب عنه', 2.2);
   await tap('ما أول كتاب', part: true, after: 1.8);
   await say('اكتب جوابك هنا', 1.2);
   await tap('اكتب الجواب هنا', after: 1.3);
@@ -265,15 +269,15 @@ Future<void> book(String key) async {
   await tap('أضف الكتاب', seek: true, after: 1.4);
   await say('«انشر» يظهره عند الجميع', 2);
   await tap('انشر', after: 0.8);
-  await say('أبقِ التطبيق مفتوحًا حتى يكتمل الرفع', 1);
-  await find('أُضيف الكتاب', tries: 40);
+  await say('أبقِ التطبيق مفتوحًا حتى يكتمل الرفع', 1.6);
+  if (await find('النشر', tries: 40) == null) lost('the end of the upload');
   await say('أُضيف الكتاب', 2.4);
   await home();
   await tap('المكتبة', low: true, after: 1.6);
   await tap('كل الكتب', seek: true, after: 1.8);
   await say('وهذا الكتاب في المكتبة عند الجميع', 1);
-  await tap('اسم الكتاب', part: true, after: 1).catchError((_) {});
-  await wait(3);
+  await tap('الأحدث', after: 1);
+  await wait(3.4);
   await cut();
 }
 
@@ -366,7 +370,9 @@ Future<String> signIn() async {
   final c = HttpClient();
   final r = await c.postUrl(Uri.parse('http://127.0.0.1:8798/v1/accounts:signInWithPassword?key=test'));
   r.headers.contentType = ContentType.json;
-  r.write(jsonEncode({'email': mail, 'password': 'example-only'}));
+  final b = utf8.encode(jsonEncode({'email': mail, 'password': 'example-only'}));
+  r.contentLength = b.length;
+  r.add(b);
   final a = jsonDecode(await utf8.decodeStream(await r.close())) as Map;
   c.close();
   final k = '${(await call('POST', '/hello', null, {'name': ''}))['key']}';
