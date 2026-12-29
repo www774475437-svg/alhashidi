@@ -18,7 +18,7 @@ adb push "film/أربعون حديثا في التوحيد.pdf" /sdcard/Download
 adb shell content call --uri content://media/ --method scan_volume --arg external_primary
 adb install -r -g build/app/outputs/flutter-apk/app-profile.apk | tail -1
 mkdir -p film/out
-timeout 2400 flutter drive --profile --use-application-binary=build/app/outputs/flutter-apk/app-profile.apk --target=lib/film_main.dart --driver=test_driver/film.dart --no-pub 2>&1 | tee film/out/log.txt | tail -120
+timeout 1200 flutter drive --profile --use-application-binary=build/app/outputs/flutter-apk/app-profile.apk --target=lib/film_main.dart --driver=test_driver/film.dart --no-pub 2>&1 | tee film/out/log.txt | tail -120
 adb logcat -d | grep -iE "flutter|FATAL" | tail -60 > film/out/logcat.txt
 ls -la film/out
 exit 0
