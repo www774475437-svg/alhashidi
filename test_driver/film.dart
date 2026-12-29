@@ -139,9 +139,12 @@ Future<bool> phone(String t, {double after = 1.5, int tries = 12}) async {
       final b = RegExp(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"').firstMatch(n);
       if (b == null) continue;
       final v = [for (var k = 1; k < 5; k++) int.parse(b[k]!)];
-      await press((v[0] + v[2]) / 2, (v[1] + v[3]) / 2);
-      await wait(after);
-      return true;
+      for (var k = 0; k < 5; k++) {
+        await adb(['shell', 'input', 'tap', '${(v[0] + v[2]) ~/ 2}', '${(v[1] + v[3]) ~/ 2}']);
+        await wait(after);
+        if ((await adb(['shell', 'dumpsys window | grep mCurrentFocus'])).contains('alhashidi')) return true;
+      }
+      return false;
     }
     await wait(1);
   }
