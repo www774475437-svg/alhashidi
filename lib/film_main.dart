@@ -1,9 +1,11 @@
 // The app itself, unchanged, opened with an ear for the one who films it: he asks where a word stands on
 // the screen, touches it from outside like a finger, and types into the open field.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show timeDilation;
 import 'package:flutter_driver/driver_extension.dart';
 
 import 'main.dart' as app;
@@ -23,6 +25,7 @@ List<Map<String, dynamic>> _find(String t, bool part) {
     if (w is Text) s = w.data ?? w.textSpan?.toPlainText();
     if (w is Tooltip) s = w.message;
     if (w is TextField) s = w.decoration?.hintText;
+    if (w is Switch) s = '<switch>';
     if (s != null && (part ? s.contains(t) : s.trim() == t)) {
       final b = _box(e);
       if (b != null) {
@@ -125,7 +128,17 @@ Future<String> _ear(String? m) async {
   return 'null';
 }
 
-void main() {
-  enableFlutterDriverExtension(handler: _ear, enableTextEntryEmulation: false);
-  app.main();
-}
+/// The pretend phone draws slowly, so everything is made this many times slower while filming, and the film is
+/// then played that much faster: it comes out at the app's own pace, and smooth.
+const kSlow = int.fromEnvironment('SLOW', defaultValue: 1);
+
+void main() => runZoned(
+      () {
+        enableFlutterDriverExtension(handler: _ear, enableTextEntryEmulation: false);
+        timeDilation = kSlow.toDouble();
+        app.main();
+      },
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, d, f) => parent.createTimer(zone, d * kSlow, f),
+      ),
+    );

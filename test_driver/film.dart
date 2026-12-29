@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_driver/flutter_driver.dart';
 
+final slow = int.parse(Platform.environment['SLOW'] ?? '1');
 const out = 'film/out';
 const api = 'http://127.0.0.1:8799';
 const mail = 'sheikh@example.com';
@@ -15,15 +16,16 @@ final _clock = Stopwatch();
 final _said = <Map<String, dynamic>>[];
 
 Future<String> adb(List<String> a) async => '${(await Process.run('adb', a, stdoutEncoding: utf8)).stdout}';
-Future<void> wait(num s) => Future<void>.delayed(Duration(milliseconds: (s * 1000).round()));
+Future<void> real(num s) => Future<void>.delayed(Duration(milliseconds: (s * 1000).round()));
+Future<void> wait(num s) => real(s * slow);
 Future<dynamic> ear(Map<String, dynamic> m) async => jsonDecode(await d.requestData(jsonEncode(m)));
 
 Future<void> roll(String name) async {
   _scene = name;
   _said.clear();
   await adb(['shell', 'rm', '-f', '/sdcard/$name.mp4']);
-  _rec = await Process.start('adb', ['shell', 'screenrecord', '--time-limit', '180', '--bit-rate', '8000000', '/sdcard/$name.mp4']);
-  await wait(1.2);
+  _rec = await Process.start('adb', ['shell', 'screenrecord', '--time-limit', '0', '--bit-rate', '6000000', '/sdcard/$name.mp4']);
+  await real(1.5);
   _clock
     ..reset()
     ..start();
@@ -31,7 +33,7 @@ Future<void> roll(String name) async {
 
 Future<void> cut() async {
   await wait(1.5);
-  _said.add({'at': _clock.elapsedMilliseconds, 't': ''});
+  _said.add({'at': _clock.elapsedMilliseconds / slow, 't': ''});
   await adb(['shell', 'pkill', '-INT', 'screenrecord']);
   await _rec?.exitCode.timeout(const Duration(seconds: 15), onTimeout: () => 0);
   await wait(1.5);
@@ -41,25 +43,25 @@ Future<void> cut() async {
 
 /// The words written beside the picture from this moment, and time to read them.
 Future<void> say(String t, [double s = 2.6]) async {
-  _said.add({'at': _clock.elapsedMilliseconds, 't': t});
+  _said.add({'at': _clock.elapsedMilliseconds / slow, 't': t});
   print('  $t');
   await wait(s);
 }
 
 Future<Map?> find(String t, {bool part = false, double tries = 12, bool low = false}) async {
-  for (var i = 0; i < tries * 2; i++) {
+  for (var i = 0; i < tries * 2 * slow; i++) {
     final l = [for (final x in await ear({'do': 'find', 't': t, 'part': part}) as List) x as Map].where((x) => x['hit'] == true).toList();
     if (l.isNotEmpty) {
       if (low) l.sort((a, b) => (a['y'] as num).compareTo(b['y'] as num));
       return low ? l.last : l.first;
     }
-    await wait(0.5);
+    await real(0.5);
   }
   return null;
 }
 
-Future<void> press(num x, num y, [int ms = 130]) => adb(['shell', 'input', 'swipe', '${x.round()}', '${y.round()}', '${x.round() + 1}', '${y.round()}', '$ms']);
-Future<void> drag(int dy) => adb(['shell', 'input', 'swipe', '360', '1000', '360', '${1000 - dy}', '700']);
+Future<void> press(num x, num y, [int ms = 130]) => adb(['shell', 'input', 'swipe', '${x.round()}', '${y.round()}', '${x.round() + 1}', '${y.round()}', '${ms * slow}']);
+Future<void> drag(int dy) => adb(['shell', 'input', 'swipe', '360', '1000', '360', '${1000 - dy}', '${600 * slow}']);
 
 Never lost(String t) => throw StateError('not on the screen: $t');
 
@@ -80,6 +82,14 @@ Future<void> tap(String t, {bool part = false, bool low = false, bool seek = fal
   p = await find(t, part: part, low: low, tries: 2) ?? p;
   await press((p['x'] as num) + dx, p['y'] as num);
   await wait(after);
+}
+
+/// The switch that stands beside the words at this height.
+Future<void> flip(num y) async {
+  final l = [for (final x in await ear({'do': 'find', 't': '<switch>', 'part': false}) as List) x as Map].where((x) => x['hit'] == true).toList()
+    ..sort((a, b) => ((a['y'] as num) - y).abs().compareTo(((b['y'] as num) - y).abs()));
+  if (l.isEmpty) lost('a switch');
+  await press(l.first['x'] as num, l.first['y'] as num);
 }
 
 Future<void> write(String t, {String from = '', int step = 1, int ms = 45}) async {
@@ -138,11 +148,14 @@ Future<Map<String, dynamic>> call(String m, String p, [String? key, Map? body]) 
   return jsonDecode(t) as Map<String, dynamic>;
 }
 
+/// To where the main bar is open, so its places can be touched.
 Future<void> home() async {
+  Future<bool> bar() async => await find('المكتبة', low: true, tries: 0.5) != null && await find('الرئيسية', low: true, tries: 0.5) != null && await find('محفوظاتي', low: true, tries: 0.5) != null;
   for (var i = 0; i < 6; i++) {
-    final p = await find('المكتبة', low: true, tries: 0.5);
-    final q = await find('المزيد', low: true, tries: 0.5);
-    if (p != null && q != null && (q['y'] as num) > 1200) return;
+    if (await bar()) return;
+    await drag(-420); // the bar folds when the page goes down, and opens when it comes back
+    await wait(0.8);
+    if (await bar()) return;
     await back(1);
   }
 }
@@ -154,7 +167,7 @@ Future<void> login() async {
   await say('اضغط «حسابي» في أعلى الصفحة');
   await tap('حسابي');
   await say('ثم «الدخول بالبريد»', 1.8);
-  await tap('الدخول بالبريد', part: true, seek: true, after: 1.6);
+  await tap('الدخول بالبريد', seek: true, after: 1.6);
   await say('اكتب بريدك هنا (هذا بريد للمثال فقط)', 1.6);
   await tap('البريد الإلكتروني', after: 1.4);
   await write(mail, ms: 60);
@@ -174,6 +187,7 @@ Future<void> login() async {
   await back();
   await back();
   await say('وتظهر لك «خانة الشيخ» في صفحة «المزيد»، ومنها كل شيء', 3.2);
+  await home();
   await tap('خانة الشيخ', seek: true, after: 1.6);
   await say('لا تحتاج أن تدخل مرة أخرى على هذا الجوال', 3.4);
   await cut();
@@ -195,7 +209,7 @@ Future<void> answers() async {
   if (p == null) lost('استقبال الأسئلة');
   await wait(0.6);
   final sub = await find('مغلق: لا يظهر للقرّاء', tries: 1);
-  if (sub != null) await press(80, ((p['y'] as num) + (sub['y'] as num)) / 2);
+  if (sub != null) await flip(p['y'] as num);
   await wait(1);
   await say('وتستطيع إغلاقه متى شئت', 2.4);
   // two readers ask, from their own phones
@@ -208,6 +222,7 @@ Future<void> answers() async {
   }
   await back();
   await say('أسئلة الناس تجدها في «اسأل الشيخ» في الشريط الأسفل', 2.4);
+  await home();
   await tap('اسأل الشيخ', low: true, after: 2.2);
   await say('اضغط على السؤال لتجيب عنه', 2.4);
   await tap('ما أول كتاب', part: true, after: 1.8);
@@ -218,8 +233,7 @@ Future<void> answers() async {
   await say('إن أردت أن ينتفع به الناس فافتح هذا المفتاح، ولا يظهر اسم السائل', 2);
   final s = await find('انشره لينتفع به الناس');
   if (s == null) lost('انشره');
-  final s2 = await find('يظهر في «أجوبة الشيخ» بلا اسم السائل');
-  await press(90, ((s['y'] as num) + ((s2 ?? s)['y'] as num)) / 2);
+  await flip(s['y'] as num);
   await wait(2.2);
   await say('ثم اضغط «أرسل الجواب»', 1.8);
   await tap('أرسل الجواب', seek: true, after: 0.8);
@@ -252,11 +266,11 @@ Future<void> book(String key) async {
   await say('«انشر» يظهره عند الجميع', 2);
   await tap('انشر', after: 0.8);
   await say('أبقِ التطبيق مفتوحًا حتى يكتمل الرفع', 1);
-  await find('أُضيف الكتاب', tries: 60);
+  await find('أُضيف الكتاب', tries: 40);
   await say('أُضيف الكتاب', 2.4);
   await home();
   await tap('المكتبة', low: true, after: 1.6);
-  await tap('كل الكتب', after: 1.8);
+  await tap('كل الكتب', seek: true, after: 1.8);
   await say('وهذا الكتاب في المكتبة عند الجميع', 1);
   await tap('اسم الكتاب', part: true, after: 1).catchError((_) {});
   await wait(3);
@@ -268,7 +282,7 @@ Future<void> quote() async {
   await tap('المكتبة', low: true, after: 1);
   await roll('4_quote');
   await say('للاقتباس: افتح أي كتاب من «المكتبة»', 2);
-  await tap('كل الكتب', after: 1.8);
+  await tap('كل الكتب', seek: true, after: 1.8);
   await tap('أعمال القلوب', seek: true, after: 1.8);
   await tap('اقرأ الكتاب', part: true, seek: true, after: 1);
   await find('اقتباس من هذه الصفحة', tries: 40);
@@ -284,9 +298,9 @@ Future<void> quote() async {
   if (w == null) lost('the words of the page');
   String at(num x, num y) => '${x.round()} ${y.round()}';
   final x1 = w['x1'] as num, y1 = w['y1'] as num, x2 = w['x2'] as num, y2 = w['y2'] as num;
-  final s = StringBuffer('input motionevent DOWN ${at(x1 - 12, y1)}; sleep 0.9; ');
-  for (var i = 1; i <= 16; i++) {
-    s.write('input motionevent MOVE ${at(x1 - 12 + (x2 + 6 - x1 + 12) * i / 16, y1 + (y2 - y1) * i / 16)}; ');
+  final s = StringBuffer('input motionevent DOWN ${at(x1 - 12, y1)}; sleep ${0.9 * slow}; ');
+  for (var i = 1; i <= 24; i++) {
+    s.write('input motionevent MOVE ${at(x1 - 12 + (x2 + 6 - x1 + 12) * i / 24, y1 + (y2 - y1) * i / 24)}; ');
   }
   s.write('sleep 0.3; input motionevent UP ${at(x2 + 6, y2)}');
   await adb(['shell', '$s']);
@@ -318,7 +332,7 @@ Future<void> quote() async {
 Future<void> main() async {
   Directory(out).createSync(recursive: true);
   d = await FlutterDriver.connect(printCommunication: false);
-  await wait(8);
+  await wait(5);
   final only = (Platform.environment['SCENES'] ?? '1234');
   var bad = 0;
   Future<void> take(String n, Future<void> Function() f) async {
@@ -340,7 +354,7 @@ Future<void> main() async {
   await take('1', login);
   await take('2', answers);
   // the service's own hand, to put the old printing of the example book away first
-  final t = await signIn();
+  final t = only.contains('3') ? await signIn() : '';
   await take('3', () => book(t));
   await take('4', quote);
   await d.close();
