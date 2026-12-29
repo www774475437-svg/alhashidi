@@ -377,6 +377,7 @@ Future<void> main() async {
     _off = false;
   }
   await take('2', answers);
+  print('ready for the rest');
   // the service's own hand, to put the old printing of the example book away first
   final t = only.contains('3') ? await signIn() : '';
   await take('3', () => book(t));
