@@ -356,6 +356,6 @@ Future<String> signIn() async {
   final a = jsonDecode(await utf8.decodeStream(await r.close())) as Map;
   c.close();
   final k = '${(await call('POST', '/hello', null, {'name': ''}))['key']}';
-  final m = await call('POST', '/mail', k, {'token': a['idToken']});
+  final m = await call('POST', '/mail', k, {'idToken': a['idToken']});
   return '${m['key'] ?? k}';
 }
