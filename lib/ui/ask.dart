@@ -45,13 +45,16 @@ class _AskTabState extends State<AskTab> {
 
   String get _who => '${Account.I.id}/${Account.I.role}/${Account.I.perms.join()}';
   int _answers = 0;
+  int _inbox = 0; // the waiting questions his list was read with
 
-  /// When the account changes, or an answer comes, the page is read again.
+  /// When the account changes, or an answer or a question comes, the page is read again.
   void _changed() {
     final came = Account.I.answers > _answers;
     _answers = Account.I.answers;
+    final more = Account.I.canAnswer && Account.I.inbox != _inbox;
+    _inbox = Account.I.inbox;
     if (_who == _as) {
-      if (came) _load();
+      if (came || more) _load();
       return;
     }
     _as = _who;
@@ -96,7 +99,8 @@ class _AskTabState extends State<AskTab> {
       if (a.canAnswer) {
         _box = r.list();
         _ready = [for (final x in (r.data!['ready'] as List? ?? const [])) '$x'];
-        a.setInbox(((r.data!['counts'] as Map?)?['inbox'] as num?)?.toInt() ?? a.inbox);
+        _inbox = ((r.data!['counts'] as Map?)?['inbox'] as num?)?.toInt() ?? a.inbox;
+        a.setInbox(_inbox);
       } else {
         _mine = r.list();
         a.sawAnswers();

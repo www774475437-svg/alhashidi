@@ -114,6 +114,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   bool _bar = true;
 
   StreamSubscription<Uri>? _links;
+  Timer? _ear; // while the app is open before him, the sheikh sees a new question by itself
 
   /// Opens what a link or a notice speaks of, once the pages are there to open it.
   Future<void> _openRef(String ref) async {
@@ -139,16 +140,26 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused) _ear?.cancel();
     if (s != AppLifecycleState.resumed) return;
+    _listen();
     Live.I.refresh();
     Account.I.refresh();
     if (Store.I.themeMode == 3) setState(() {});
+  }
+
+  void _listen() {
+    _ear?.cancel();
+    _ear = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (Account.I.canAnswer) Account.I.refresh();
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _links?.cancel();
+    _ear?.cancel();
     super.dispose();
   }
 
@@ -156,6 +167,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _listen();
     if (!kIsWeb) {
       _links = AppLinks().uriLinkStream.listen(_openLink, onError: (_) {});
       Push.I.onOpen = (r) => _openRef(r.isEmpty ? 'news' : r);
@@ -206,6 +218,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _small = false;
     });
     _tabs.currentState?.show(i);
+    if (i == 2 && Account.I.canAnswer) Account.I.refresh();
   }
 
   bool _onScroll(UserScrollNotification n) {
@@ -254,12 +267,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           bottomNavigationBar: !_bar
               ? null
               : SafeArea(
-                  child: NavBar(
-                    selected: NavBar.shown.contains(_i) ? NavBar.shown.indexOf(_i) : 0,
-                    collapsed: _small,
-                    onExpand: () => setState(() => _small = false),
-                    onTap: (v) => _show(NavBar.shown[v]),
-                    onAdd: () => _nav.currentState?.push(MaterialPageRoute(builder: (_) => const SearchPage())),
+                  // «اسأل الشيخ» may enter the bar or leave it at any moment, and the lit place must move with the rest
+                  child: ListenableBuilder(
+                    listenable: Account.I,
+                    builder: (context, _) => NavBar(
+                      selected: NavBar.shown.contains(_i) ? NavBar.shown.indexOf(_i) : 0,
+                      collapsed: _small,
+                      onExpand: () => setState(() => _small = false),
+                      onTap: (v) => _show(NavBar.shown[v]),
+                      onAdd: () => _nav.currentState?.push(MaterialPageRoute(builder: (_) => const SearchPage())),
+                    ),
                   ),
                 ),
         ),

@@ -19,7 +19,7 @@ import 'staff.dart';
 import 'tarjama_page.dart';
 
 const kBuild = String.fromEnvironment('BUILD', defaultValue: '1');
-const kVersion = '1.5';
+const kVersion = '1.5.1';
 const kAppStore = 'https://apps.apple.com/app/id6851147810';
 const kPlay = 'https://play.google.com/store/apps/details?id=com.abualathari.alhashidi';
 const kTelegram = 'https://t.me/alhsaar4';

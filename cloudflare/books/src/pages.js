@@ -134,7 +134,8 @@ export const lostPage = () => page('غير موجود - ' + APP, `<h1>هذه ا�
 
 // what tells the phones that links of this site open in the app
 export const linksApple = () => Response.json({ applinks: { details: [{ appIDs: ['373H2CNKHF.com.abualathari.alhashidi'], components: [{ '/': '/k/*' }, { '/': '/d/*' }] }] } });
-const PRINTS = ['BA:97:3A:12:18:BA:46:45:78:23:78:13:9F:D9:77:EC:35:B8:E5:2F:1E:46:AD:B5:99:C3:19:A4:8B:20:F0:12'];
+// the upload key's print, and the print of the key Google Play signs with
+const PRINTS = ['6F:77:50:4C:D8:8E:BF:05:F5:7E:8D:7B:C3:0B:05:31:52:C1:57:61:F1:07:34:E4:7A:CD:13:77:36:71:FD:68', 'BA:97:3A:12:18:BA:46:45:78:23:78:13:9F:D9:77:EC:35:B8:E5:2F:1E:46:AD:B5:99:C3:19:A4:8B:20:F0:12'];
 export const linksGoogle = () => Response.json([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.abualathari.alhashidi', sha256_cert_fingerprints: PRINTS } }]);
 
 export const privacyPage = () => shell('سياسة الخصوصية - ' + APP, `<h1>سياسة الخصوصية</h1><small>تطبيق «${APP}»</small>
